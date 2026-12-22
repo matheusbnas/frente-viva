@@ -1,0 +1,420 @@
+/* Frente Viva: simulação da partida.
+   Este arquivo roda igual no navegador (partida contra o bot) e no servidor (partida online).
+   O cliente nunca decide dano, dinheiro ou visão: ele só envia comandos. */
+(function (root) {
+'use strict';
+const HALF = 80, CELL = 2, G = HALF * 2 / CELL;
+
+// Tabela de balanceamento: mexa aqui para mudar o jogo.
+const DEF = {
+  coletor: { nome: 'Coletor', hp: 50, r: .9, spd: 7, dmg: 4, cdt: 1, range: 3, vis: 20, cost: 50, time: 8, sup: 1, eye: 1.7 },
+  soldado: { nome: 'Soldado', hp: 70, r: .7, spd: 7, dmg: 8, cdt: .45, range: 16, vis: 26, cost: 60, time: 8, sup: 1, eye: 1.75, army: 1, vs: { caca: 1.5, predio: .5 } },
+  tanque: { nome: 'Tanque', hp: 280, r: 1.9, spd: 6, dmg: 46, cdt: 1.9, range: 23, vis: 28, cost: 130, gas: 40, time: 16, sup: 3, eye: 2.9, army: 1, splash: 3.5, noAir: 1, vs: { predio: 1.5 } },
+  caca: { nome: 'Caça', hp: 150, r: 1.5, spd: 14, dmg: 11, cdt: .32, range: 18, vis: 34, cost: 150, gas: 60, time: 18, sup: 3, eye: .5, army: 1, air: 1, vs: { tanque: 1.6, predio: .7 } },
+  central: { nome: 'Central', b: 1, hp: 1500, r: 5, vis: 30, cost: 350, time: 40, cap: 20, makes: ['coletor', 'arma', 'couraca'] },
+  quartel: { nome: 'Quartel', b: 1, hp: 600, r: 3.6, vis: 22, cost: 150, time: 18, cap: 10, makes: ['soldado', 'cria'] },
+  fabrica: { nome: 'Fábrica', b: 1, hp: 750, r: 4.2, vis: 22, cost: 220, time: 24, cap: 10, makes: ['tanque'], req: 'quartel' },
+  hangar: { nome: 'Hangar', b: 1, hp: 650, r: 4.2, vis: 22, cost: 260, time: 26, cap: 10, makes: ['caca'], req: 'fabrica' },
+  torre: { nome: 'Torre', b: 1, hp: 480, r: 1.9, vis: 28, cost: 100, time: 14, cap: 0, makes: [], req: 'quartel', dmg: 15, cdt: .7, range: 21, eye: 5, vs: { caca: 1.3 } },
+  arma: { nome: 'Armas', up: 1, cost: 120, gas: 80, time: 30, sup: 0 },
+  couraca: { nome: 'Couraça', up: 1, cost: 120, gas: 80, time: 30, sup: 0 },
+  cria: { nome: 'Galgo', hp: 38, r: .55, spd: 11.5, dmg: 6, cdt: .55, range: 1.1, vis: 24, agg: 22, cost: 50, time: 8, sup: 1, n: 2, eye: .95, army: 1, melee: 1, noAir: 1, vs: { predio: .8 } },
+  bruto: { nome: 'Bruto', hp: 620, r: 1.7, spd: 6, dmg: 34, cdt: 1.3, range: 2.2, vis: 26, agg: 30, cost: 400, gas: 200, time: 40, sup: 6, eye: 3, army: 1, melee: 1, noAir: 1, vs: { predio: 2 } },
+  alvo: { nome: 'Alvo', b: 1, hp: 20, r: .7, vis: 1, cost: 0, time: 1, cap: 0, makes: [] }
+};
+// Arsenal do soldado em primeira pessoa. esp: dispersão, pel: projéteis por tiro, pente: munição, rec: tempo de recarga,
+// res: munição de reserva (o fuzil nunca acaba; as outras se repõem em caixas de suprimento ou perto da própria base)
+const ARMAS = [
+  { nome: 'Fuzil', dmg: 6, cdt: .1, pente: 36, rec: 1.8, esp: .013, range: 70, coice: .011, res: Infinity },
+  { nome: 'Escopeta', dmg: 6, cdt: .85, pente: 6, rec: 2.3, esp: .062, range: 28, coice: .06, pel: 8, res: 30 },
+  { nome: 'Agulha', dmg: 46, cdt: 1.15, pente: 5, rec: 2.5, esp: .03, range: 130, coice: .07, res: 20 },
+  { nome: 'Morteiro', dmg: 40, cdt: 1.1, pente: 4, rec: 2.8, esp: .012, range: 60, coice: .05, splash: 4.5, res: 12 }
+];
+// Caixas de suprimento: 0 = kit médico, 1 = munição
+const CAIXA = { vida: 0, mun: 1 };
+const TYPES = Object.keys(DEF);
+const BASE = [[-54, 54], [54, -54]];
+
+// Mapa com simetria central: o que vale para um lado vale para o outro.
+const mirror = a => a.flatMap(([x, z, r]) => [[x, z, r], [-x, -z, r]]);
+const ROCKS = mirror([[14, 14, 6], [23, 24, 7], [32, 33, 5], [57, 57, 6], [66, 67, 7], [75, 76, 6],
+  [-30, 16, 4], [-16, 38, 4.5], [-44, -14, 5], [-8, 64, 4], [-66, 22, 5], [-24, 58, 2.5], [-38, 34, 2]]);
+const ORES = mirror([...[-58, -35, -12, 12, 35, 58].map(a => {
+  const t = (135 + a) * Math.PI / 180; return [-54 + Math.cos(t) * 14, 54 + Math.sin(t) * 14, 1.3];
+}), [-70, -30, 1.3], [-73, -26, 1.3], [-73, -35, 1.3], [-69, -38, 1.3]]);
+// Gás: segundo recurso, exigido por tanques, caças e melhorias. O quarto valor marca o tipo.
+const NODES = ORES.concat(mirror([[-64.7, 45, 1.6], [-45, 64.7, 1.6], [-63, -24, 1.6]]).map(n => [...n, 1])), GAS0 = ORES.length;
+
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const hyp = Math.hypot;
+const num = (v, lim = HALF) => Number.isFinite(v) ? clamp(v, -lim, lim) : 0;
+const turn = (a, b, m) => { let d = (b - a) % (2 * Math.PI); if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; return a + clamp(d, -m, m); };
+const fwd = y => [-Math.sin(y), -Math.cos(y)];
+const face = (dx, dz) => Math.atan2(-dx, -dz);
+
+function collide(u, r, solids) {
+  for (const s of solids) {
+    const dx = u.x - s[0], dz = u.z - s[1], d = hyp(dx, dz), m = s[2] + r;
+    if (d < m) { const k = d > .01 ? m / d : 1; u.x = s[0] + (d > .01 ? dx * k : m); u.z = s[1] + dz * k; }
+  }
+  u.x = clamp(u.x, -HALF + 2, HALF - 2); u.z = clamp(u.z, -HALF + 2, HALF - 2);
+}
+
+// Movimento em primeira pessoa. O cliente usa a mesma função para prever a própria posição.
+function driveStep(u, i, dt, solids) {
+  const D = DEF[u.t]; u.aim = i.yaw; u.pitch = i.pitch;
+  if (u.t === 'tanque') {
+    u.yaw -= i.s * 1.5 * dt;
+    const [a, b] = fwd(u.yaw), v = i.f * D.spd * (i.f < 0 ? .7 : 1.35) * dt; u.x += a * v; u.z += b * v;
+  } else {
+    u.yaw = i.yaw;
+    const [a, b] = fwd(i.yaw), l = hyp(i.f, i.s) || 1, v = D.spd * (i.run ? 1.6 : 1.1) * dt / l;
+    const c = D.air ? Math.cos(i.pitch) : 1;
+    u.x += (a * i.f * c - b * i.s) * v; u.z += (b * i.f * c + a * i.s) * v;
+    if (D.air) u.y = clamp(u.y + (Math.sin(i.pitch) * i.f * v) + i.up * 9 * dt, 3, 32);
+    else if (u.t === 'soldado') { // pulo: só sai do chão, gravidade traz de volta
+      u.vy = u.vy || 0; if (i.up > 0 && u.y <= 0 && u.vy <= 0) u.vy = 6.2;
+      if (u.y > 0 || u.vy > 0) { u.vy -= 19 * dt; u.y += u.vy * dt; if (u.y <= 0) { u.y = 0; u.vy = 0; } }
+    }
+  }
+  collide(u, D.r, D.air ? solids.filter(s => u.y < s[2] * 1.3 + .6) : solids); // o caça passa por cima do que for mais baixo
+}
+
+class Sim {
+  constructor(vazio) {
+    this.ents = new Map(); this.nid = 1; this.time = 0; this.tick = 0; this.over = null;
+    this.ore = [150, 150]; this.gas = [40, 40]; this.up = [{ arma: 0, couraca: 0 }, { arma: 0, couraca: 0 }]; this.ev = []; this.seen = [new Set(), new Set()]; this.drive = [null, null];
+    this.bots = []; this.stats = [{ k: 0, l: 0 }, { k: 0, l: 0 }]; this.cx = []; this.cid = 1;
+    this.nodes = NODES.map(([x, z, r, g], i) => ({ i, x, z, r, g: g || 0, ore: g ? 3000 : 1500 }));
+    if (!vazio) BASE.forEach(([x, z], t) => {
+      const s = t ? -1 : 1;
+      this.add('central', t, x, z, 1); this.add('quartel', t, x + 17 * s, z + 3 * s, 1);
+      for (let i = 0; i < 5; i++) this.add('coletor', t, x - 7 * s, z + (i * 2 - 4) * s).order = { k: 'gather', n: t + i * 2 };
+      for (let i = 0; i < 4; i++) this.add('soldado', t, x + (12 + i * 2) * s, z - 10 * s);
+      for (let i = 0; i < 2; i++) this.add('cria', t, x + (13 + i * 2) * s, z - 13 * s);
+      this.add('tanque', t, x + 7 * s, z - 13 * s); this.add('caca', t, x + 2 * s, z - 15 * s);
+    });
+    this.regrid();
+  }
+  add(t, team, x, z, built) {
+    const D = DEF[t], e = { id: this.nid++, t, team, D, x, z, y: D.air ? 9 : 0, yaw: team ? 2.4 : -.75, aim: team ? 2.4 : -.75, pitch: 0, hp: D.hp, r: D.r, cd: 0 };
+    if (D.b) { e.built = built ? 1 : 0; e.q = []; e.prog = 0; e.yaw = e.aim = 0; if (!built) e.hp = D.hp * .1; } else { e.order = { k: 'idle' }; e.carry = 0; e.arma = 0; e.mun = ARMAS.map(a => a.pente); e.res = ARMAS.map(a => a.res); e.rl = 0; e.look = Math.random() * .3; }
+    this.ents.set(e.id, e); return e;
+  }
+  regrid() {
+    const s = this.solids = ROCKS.slice();
+    for (const e of this.ents.values()) if (e.D.b) s.push([e.x, e.z, e.r]);
+    for (const n of this.nodes) if (n.ore > 0) s.push([n.x, n.z, n.r]);
+    this.grid = new Uint8Array(G * G); this.fields = new Map();
+    for (let i = 0; i < G * G; i++) { const x = (i % G + .5) * CELL - HALF, z = ((i / G | 0) + .5) * CELL - HALF; for (const o of s) if (hyp(x - o[0], z - o[1]) < o[2] + 1.1) { this.grid[i] = 1; break; } }
+  }
+  cell(x, z) { return clamp((x + HALF) / CELL | 0, 0, G - 1) + clamp((z + HALF) / CELL | 0, 0, G - 1) * G; }
+
+  // Campo de fluxo: um único cálculo de rota serve para todo o grupo que vai ao mesmo lugar.
+  field(x, z, r) {
+    const key = this.cell(x, z); let f = this.fields.get(key); if (f) return f;
+    if (this.fields.size > 160) this.fields.clear();
+    f = new Int32Array(G * G).fill(1e9); const B = [[]];
+    const R = Math.ceil((r + 3) / CELL), cx = key % G, cz = key / G | 0;
+    for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) {
+      const a = cx + i, b = cz + j; if (a < 0 || b < 0 || a >= G || b >= G) continue;
+      if (hyp(i, j) * CELL <= r + 2.6) { f[a + b * G] = 0; B[0].push(a + b * G); }
+    }
+    for (let c = 0; c < B.length; c++) { const q = B[c]; if (q) for (const k of q) { if (f[k] !== c) continue;
+      const a = k % G, b = k / G | 0;
+      for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) {
+        if (!i && !j) continue; const p = a + i, q2 = b + j; if (p < 0 || q2 < 0 || p >= G || q2 >= G) continue;
+        const n = p + q2 * G; if (this.grid[n] || (i && j && (this.grid[a + q2 * G] || this.grid[p + b * G]))) continue;
+        const v = c + (i && j ? 7 : 5); if (v < f[n]) { f[n] = v; (B[v] = B[v] || []).push(n); }
+      } } }
+    this.fields.set(key, f); return f;
+  }
+  clear(x0, z0, x1, z1) { const d = hyp(x1 - x0, z1 - z0), n = Math.ceil(d); for (let i = 1; i < n; i++) if (this.grid[this.cell(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n)]) return false; return true; }
+  go(u, x, z, r, dt) {
+    const D = u.D; let dx = x - u.x, dz = z - u.z;
+    if (!D.air && !this.clear(u.x, u.z, x, z)) {
+      const f = this.field(x, z, r); let c = this.cell(u.x, u.z), tx = null, tz;
+      for (let s = 0; s < 5; s++) {
+        let best = this.grid[c] ? 1e9 : f[c], bc = -1; const a = c % G, b = c / G | 0;
+        for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const p = a + i, q = b + j; if (p < 0 || q < 0 || p >= G || q >= G) continue; const n = p + q * G; if (!this.grid[n] && f[n] < best) { best = f[n]; bc = n; } }
+        if (bc < 0) break; const nx = (bc % G + .5) * CELL - HALF, nz = ((bc / G | 0) + .5) * CELL - HALF;
+        if (tx !== null && !this.clear(u.x, u.z, nx, nz)) break; tx = nx; tz = nz; c = bc;
+      }
+      if (tx !== null) { dx = tx - u.x; dz = tz - u.z; }
+    }
+    const d = hyp(dx, dz); if (d < .01) return;
+    const y = face(dx, dz); u.yaw = turn(u.yaw, y, (u.t === 'tanque' ? 3 : 9) * dt);
+    const k = Math.min(d, D.spd * dt * (u.t === 'tanque' && Math.abs(turn(u.yaw, y, 9) - u.yaw) > .8 ? .25 : 1)) / d;
+    u.x += dx * k; u.z += dz * k; u.moving = 1;
+  }
+  can(u, e) { return !(u.D.noAir && e.D.air); }
+  sight(u, e) {
+    if (u.D.air || e.D.air) return true;
+    const dx = e.x - u.x, dz = e.z - u.z, L = dx * dx + dz * dz || 1;
+    for (const r of ROCKS) { const t = clamp(((r[0] - u.x) * dx + (r[1] - u.z) * dz) / L, 0, 1); if (hyp(u.x + dx * t - r[0], u.z + dz * t - r[1]) < r[2] * .85) return false; } return true;
+  }
+  acquire(u, R) {
+    let b = null, bd = 1e9;
+    for (const e of this.ents.values()) if (e.team !== u.team && this.can(u, e)) {
+      const d = hyp(e.x - u.x, e.z - u.z) - e.r; if (d < R && d + (e.D.b ? 30 : e.D.army ? 0 : 6) < bd) { bd = d + (e.D.b ? 30 : e.D.army ? 0 : 6); b = e; }
+    } return b;
+  }
+  hurt(e, dmg, by) {
+    const m = by.D.vs || {}; e.hp -= dmg * (1 + .12 * this.up[by.team].arma) * (1 - .1 * this.up[e.team].couraca) * (e.D.b ? m.predio || 1 : m[e.t] || 1); e.hit = this.time;
+    if (e.hp <= 0 && !e.dead) { e.dead = 1; this.stats[by.team].k++; this.stats[e.team].l++; }
+    else if (!e.D.b && !e.drive && e.order.k === 'idle' && e.D.army) e.order = { k: 'attack', id: by.id, soft: 1 };
+  }
+  blast(x, y, z, u, dmg, skip, R = u.D.splash) {
+    for (const e of this.ents.values()) if (e.team !== u.team && e !== skip && Math.abs(e.y - y) < 4) { const d = hyp(e.x - x, e.z - z) - e.r; if (d < R) this.hurt(e, dmg * (d < 1 ? .8 : .5), u); }
+  }
+  shoot(u, e) {
+    if (u.D.melee) { u.cd = u.D.cdt; this.ev.push(['b', u.id, u.t, (u.x + e.x) / 2, e.y + 1, (u.z + e.z) / 2, e.x, e.y, e.z]); return this.hurt(e, u.D.dmg, u); }
+    u.cd = u.D.cdt; this.ev.push(['s', u.id, u.t, u.x, u.y + (u.D.air ? 0 : u.D.b ? 4.6 : 1.5), u.z, e.x, e.y + (e.D.b ? 2 : 1), e.z, 1]);
+    this.hurt(e, u.D.dmg, u); if (u.D.splash) this.blast(e.x, e.y, e.z, u, u.D.dmg, e);
+  }
+  // Tiro em primeira pessoa: raio a partir do olho, bloqueado por rochas e pelo chão.
+  // Pontos fracos dobram o dano: cabeça do soldado, traseira do tanque e do bruto, motor do caça.
+  trigger(u) {
+    if (u.t !== 'soldado') { u.cd = u.D.cdt * .85; return this.ray(u, { dmg: u.D.dmg * 1.35, range: u.D.melee ? 3.2 : u.D.range * 2.4, splash: u.D.splash, esp: 0 }, 0); }
+    const a = ARMAS[u.arma]; if (u.rl > 0) return; if (u.mun[u.arma] <= 0) { if (u.res[u.arma] > 0) u.rl = a.rec; else u.cd = .3; return; }
+    u.cd = a.cdt; u.mun[u.arma]--; for (let i = 0; i < (a.pel || 1); i++) this.ray(u, { ...a, esp: a.esp * (u.drive.mira ? .12 : 1) }, u.arma);
+    if (!u.mun[u.arma] && u.res[u.arma] > 0) u.rl = a.rec;
+  }
+  ray(u, a, w) {
+    const D = u.D, r1 = Math.random() * 6.283, r2 = Math.sqrt(Math.random()) * a.esp, yaw = u.aim + Math.cos(r1) * r2, pit = u.pitch + Math.sin(r1) * r2;
+    const ox = u.x, oy = u.y + D.eye, oz = u.z, c = Math.cos(pit), dx = -Math.sin(yaw) * c, dy = Math.sin(pit), dz = -Math.cos(yaw) * c;
+    let t = a.range, hit = null, crit = 0; if (dy < 0) t = Math.min(t, -oy / dy); const A = dx * dx + dz * dz || 1e-6;
+    const cyl = (x, z, r) => { const ax = ox - x, az = oz - z, B = ax * dx + az * dz, q = B * B - A * (ax * ax + az * az - r * r); return q < 0 ? -1 : (-B - Math.sqrt(q)) / A; };
+    for (const r of ROCKS) { const k = cyl(r[0], r[1], r[2] * .85); if (k > 0 && k < t && oy + dy * k < r[2] * 1.1) t = k; }
+    for (const e of this.ents.values()) if (e.team !== u.team) {
+      const R = e.D.b ? e.r : Math.max(D.melee ? 1.3 : .8, e.r), k = cyl(e.x, e.z, R); if (k < 0 || k > t) continue; const y = oy + dy * k, top = { tanque: 3, bruto: 3.6, cria: 1.5, soldado: 2.25, alvo: 2.4 }[e.t] || 2.2;
+      if (!(e.D.b && e.t !== 'alvo' ? y < e.r * 1.4 : e.D.air ? Math.abs(y - e.y) < 1.4 : y - e.y < top && y > e.y - .1)) continue; // e.y conta o soldado no ar
+      t = k; hit = e; const lado = Math.abs((ox - e.x) * dz - (oz - e.z) * dx) / Math.sqrt(A), [fx, fz] = fwd(e.yaw), tras = (dx * fx + dz * fz) / Math.sqrt(A) > .5;
+      crit = e.t === 'soldado' ? (oy + dy * (k + R) - e.y > 1.58 && lado < .42 ? 1 : 0) : (e.t === 'tanque' || e.t === 'bruto' || e.D.air) && tras ? 1 : 0;
+    }
+    const x = ox + dx * t, y = Math.max(0, oy + dy * t), z = oz + dz * t;
+    this.ev.push(D.melee ? ['b', u.id, u.t, x, y, z, x, y, z, hit ? 2 : 0] : ['s', u.id, u.t, u.x, oy - .3, u.z, x, y, z, hit ? 2 + crit : 0, w]);
+    if (hit) { if (crit) u.crits = (u.crits || 0) + 1; this.hurt(hit, a.dmg * (crit ? 2 : 1), u); } if (a.splash) this.blast(x, hit ? hit.y : y, z, u, a.dmg, hit, a.splash);
+  }
+  near(list, x, z) { let b = null, d = 1e9; for (const e of list) { const k = hyp(e.x - x, e.z - z); if (k < d) { d = k; b = e; } } return b; }
+  own(team, f) { const r = []; for (const e of this.ents.values()) if (e.team === team && f(e)) r.push(e); return r; }
+  supply(team) { let s = 0, c = 0; for (const e of this.ents.values()) if (e.team === team) { if (e.D.b) { if (e.built >= 1) c += e.D.cap; for (const q of e.q) s += DEF[q].sup * (DEF[q].n || 1); } else s += e.D.sup; } return [s, Math.min(c, 100)]; }
+  canPlace(t, x, z) {
+    const r = DEF[t].r; if (Math.abs(x) > HALF - r - 2 || Math.abs(z) > HALF - r - 2) return false;
+    return this.solids.every(s => hyp(s[0] - x, s[1] - z) > s[2] + r + 2.5);
+  }
+
+  // Todo comando do jogador passa por aqui. Posse e números são sempre validados.
+  cmd(team, c) {
+    if (this.over || !c || typeof c !== 'object') return;
+    const mine = id => { const e = this.ents.get(id); return e && e.team === team ? e : null; };
+    const us = Array.isArray(c.ids) ? [...new Set(c.ids.slice(0, 120))].map(mine).filter(e => e && !e.D.b && !e.drive) : [];
+    const x = num(c.x), z = num(c.z);
+    switch (c.k) {
+      case 'move': case 'amove': {
+        const n = us.length, sp = us.some(u => u.t === 'tanque') ? 4 : 2.4;
+        us.forEach((u, i) => { // formação em espiral em volta do destino
+          const a = i * 2.4, r = n > 1 ? sp * .62 * Math.sqrt(i) : 0; let gx = clamp(x + Math.cos(a) * r, -77, 77), gz = clamp(z + Math.sin(a) * r, -77, 77);
+          if (!u.D.air && this.grid[this.cell(gx, gz)]) { gx = x; gz = z; }
+          u.order = { k: c.k, x: gx, z: gz };
+        }); break;
+      }
+      case 'attack': { const e = this.ents.get(c.t); if (e && e.team !== team) for (const u of us) u.order = this.can(u, e) ? { k: 'attack', id: e.id } : { k: 'amove', x: e.x, z: e.z }; break; }
+      case 'gather': { const n = this.nodes[c.n | 0]; if (n) for (const u of us) u.order = u.t === 'coletor' ? { k: 'gather', n: n.i } : { k: 'move', x: n.x, z: n.z }; break; }
+      case 'stop': for (const u of us) u.order = { k: 'idle' }; break;
+      case 'build': {
+        const D = Object.hasOwn(DEF, c.t) && DEF[c.t], u = us.find(u => u.t === 'coletor');
+        if (D && D.b && u && this.pay(team, D) && this.canPlace(c.t, x, z) && this.tech(team, c.t)) u.order = { k: 'build', t: c.t, x, z }; break;
+      }
+      case 'train': {
+        const b = mine(c.id), D = Object.hasOwn(DEF, c.t) && DEF[c.t]; if (!b || !b.D.b || b.built < 1 || !D || !b.D.makes.includes(c.t) || b.q.length >= 5 || !this.pay(team, D)) break;
+        if (D.up && this.up[team][c.t] + this.own(team, e => e.D.b).reduce((n, e) => n + e.q.filter(q => q === c.t).length, 0) >= 3) break;
+        const [s, cap] = this.supply(team); if (s + D.sup * (D.n || 1) > cap) break; this.pay(team, D, 1); b.q.push(c.t); break;
+      }
+      case 'cancel': { const b = mine(c.id); if (b && b.D.b && b.q.length) { this.pay(team, DEF[b.q.pop()], -1); if (!b.q.length) b.prog = 0; } break; }
+      case 'rally': { const b = mine(c.id); if (b && b.D.b) b.rally = [x, z]; break; }
+      case 'possess': { const u = mine(c.id); if (u && !u.D.b) { this.release(team); u.drive = { f: 0, s: 0, up: 0, yaw: u.aim, pitch: 0 }; this.drive[team] = u; } break; }
+      case 'release': this.release(team); break;
+      case 'drive': { const u = this.drive[team]; if (u) u.drive = { f: num(c.f, 1), s: num(c.s, 1), up: num(c.up, 1), yaw: num(c.yaw, 1e4), pitch: num(c.pitch, 1.5), run: !!c.run, fire: !!c.fire, mira: !!c.mira };
+        if (u && u.t === 'soldado') { const w = c.w | 0; if (w >= 0 && w < ARMAS.length && w !== u.arma) { u.arma = w; u.rl = 0; u.cd = .35; u.trocas = (u.trocas || 0) + 1; } if (c.rec && !u.rl && u.mun[u.arma] < ARMAS[u.arma].pente && u.res[u.arma] > 0) u.rl = ARMAS[u.arma].rec; } break; }
+    }
+  }
+  // pay(equipe, D) confere o saldo; com 1 cobra, com -1 devolve
+  pay(t, D, k = 0) { const g = D.gas || 0; if (k >= 0 && (this.ore[t] < D.cost || this.gas[t] < g)) return false; this.ore[t] -= D.cost * k; this.gas[t] -= g * k; return true; }
+  nodeFor(x, z, g = 0) { return this.near(this.nodes.filter(n => n.ore > 0 && n.g === g), x, z); }
+  tech(team, t) { const q = DEF[t].req; return !q || this.own(team, e => e.t === q && e.built >= 1).length > 0; }
+  release(team) { const u = this.drive[team]; if (u) { u.drive = null; u.pitch = 0; u.order = { k: 'idle' }; if (!u.D.air) u.y = u.vy = 0; } this.drive[team] = null; }
+  // Caixas de suprimento: caem de unidades destruídas enquanto alguém luta em primeira pessoa e ficam nos pontos das missões
+  drop(k, x, z, vida = 40) { if (this.cx.length >= 30) this.cx.shift(); this.cx.push({ id: this.cid++, k, x: clamp(x, -HALF + 3, HALF - 3), z: clamp(z, -HALF + 3, HALF - 3), fim: this.time + vida }); }
+  falta(u) { return u.t === 'soldado' && u.res.some((r, i) => r < ARMAS[i].res); }
+  pega(u, k) {
+    if (k === CAIXA.vida) { if (u.hp >= u.D.hp) return false; u.hp = Math.min(u.D.hp, u.hp + u.D.hp * .45); return true; }
+    if (!this.falta(u)) return false; u.res = ARMAS.map(a => a.res); return true;
+  }
+  supplies() {
+    this.cx = this.cx.filter(c => {
+      if (this.time > c.fim) return false;
+      for (const u of this.drive) if (u && !u.dead && hyp(u.x - c.x, u.z - c.z) < u.r + 1.1 && this.pega(u, c.k)) { this.ev.push(['p', u.id, c.k, c.x, .5, c.z, 0]); return false; }
+      return true;
+    });
+    for (const u of this.drive) if (u && this.falta(u) && this.own(u.team, b => (b.t === 'central' || b.t === 'quartel') && b.built >= 1 && hyp(b.x - u.x, b.z - u.z) < b.r + 6).length) { u.res = ARMAS.map(a => a.res); this.ev.push(['p', u.id, CAIXA.mun, u.x, .5, u.z, 1]); }
+  }
+
+  unit(u, dt) {
+    u.cd = Math.max(0, u.cd - dt); u.moving = 0; const D = u.D, o = u.order;
+    if (u.drive) { driveStep(u, u.drive, dt, this.solids); if (u.rl > 0 && (u.rl -= dt) <= 0) { u.rl = 0; const n = Math.min(ARMAS[u.arma].pente - u.mun[u.arma], u.res[u.arma]); u.mun[u.arma] += n; u.res[u.arma] -= n; u.recargas = (u.recargas || 0) + 1; } if (u.drive.fire && u.cd <= 1e-6) this.trigger(u); return; }
+    if (D.air) u.y += clamp(9 - u.y, -6 * dt, 6 * dt);
+    let tgt = null;
+    if (o.k === 'attack') { tgt = this.ents.get(o.id); if (!tgt) { u.order = o.back || { k: 'idle' }; return; } if (o.soft && (!this.can(u, tgt) || hyp(tgt.x - u.x, tgt.z - u.z) > 45)) { u.order = { k: 'idle' }; return; } }
+    else if (D.army && (o.k === 'idle' || o.k === 'amove')) {
+      u.look -= dt; if (u.look <= 0) { u.look = .3; const e = this.acquire(u, D.agg || D.range + 5); u.tg = e ? e.id : 0; } tgt = this.ents.get(u.tg);
+    }
+    if (tgt) {
+      const dx = tgt.x - u.x, dz = tgt.z - u.z, d = hyp(dx, dz) - tgt.r;
+      if (d <= D.range && this.sight(u, tgt)) {
+        u.aim = turn(u.aim, face(dx, dz), 8 * dt); if (u.t !== 'tanque') u.yaw = u.aim;
+        if (u.cd <= 0 && Math.abs(turn(u.aim, face(dx, dz), 9) - u.aim) < .25) this.shoot(u, tgt);
+      } else { this.go(u, tgt.x, tgt.z, tgt.r, dt); u.aim = turn(u.aim, u.yaw, 5 * dt); }
+      return;
+    }
+    if (o.k === 'move' || o.k === 'amove') {
+      const d = hyp(o.x - u.x, o.z - u.z); if (o.best === undefined || d < o.best - .3) { o.best = d; o.wait = 0; } else o.wait = (o.wait || 0) + dt;
+      if (d < .6 || (d < 7 && o.wait > .8) || o.wait > 9) u.order = { k: 'idle' }; else this.go(u, o.x, o.z, 0, dt);
+    } else if (o.k === 'gather') {
+      if (u.carry) {
+        const c = this.near(this.own(u.team, e => e.t === 'central' && e.built >= 1), u.x, u.z); if (!c) return;
+        if (hyp(c.x - u.x, c.z - u.z) < c.r + u.r + 1) { (u.cg ? this.gas : this.ore)[u.team] += u.carry; u.carry = 0; } else this.go(u, c.x, c.z, c.r, dt);
+      } else {
+        let n = this.nodes[o.n]; if (!n || n.ore <= 0) { n = this.nodeFor(u.x, u.z, n ? n.g : 0); if (!n) { u.order = { k: 'idle' }; return; } o.n = n.i; }
+        if (hyp(n.x - u.x, n.z - u.z) < n.r + u.r + 1) { u.yaw = face(n.x - u.x, n.z - u.z); o.m = (o.m || 0) + dt; if (o.m > 1.8) { o.m = 0; u.carry = Math.min(n.g ? 6 : 8, n.ore); u.cg = n.g; n.ore -= u.carry; if (n.ore <= 0) this.regrid(); } } else this.go(u, n.x, n.z, n.r, dt);
+      }
+    } else if (o.k === 'build') {
+      const B = DEF[o.t];
+      if (o.id) { const b = this.ents.get(o.id); if (!b || b.built >= 1) { const n = this.nodeFor(u.x, u.z); u.order = n ? { k: 'gather', n: n.i } : { k: 'idle' }; return; } b.built = Math.min(1, b.built + dt / B.time); b.hp = Math.min(B.hp, b.hp + B.hp * .9 * dt / B.time); u.yaw = face(b.x - u.x, b.z - u.z); }
+      else if (hyp(o.x - u.x, o.z - u.z) < B.r + 3) {
+        if (!this.pay(u.team, B) || !this.canPlace(o.t, o.x, o.z)) { u.order = { k: 'idle' }; return; }
+        this.pay(u.team, B, 1); o.id = this.add(o.t, u.team, o.x, o.z).id; this.regrid();
+      } else this.go(u, o.x, o.z, B.r, dt);
+    }
+    if (!tgt) u.aim = turn(u.aim, u.yaw, 5 * dt);
+  }
+  step(dt) {
+    if (this.over) return; this.time += dt; this.tick++;
+    for (const b of this.bots) b.think(this, dt);
+    for (const e of [...this.ents.values()]) {
+      if (e.dead) continue; if (!e.D.b) { this.unit(e, dt); continue; }
+      if (e.D.dmg && e.built >= 1) {
+        e.cd = Math.max(0, e.cd - dt); e.look = (e.look || 0) - dt; if (e.look <= 0) { e.look = .3; const t = this.acquire(e, e.D.range); e.tg = t ? t.id : 0; } const t = this.ents.get(e.tg);
+        if (t && !t.dead && hyp(t.x - e.x, t.z - e.z) - t.r <= e.D.range) { const a = face(t.x - e.x, t.z - e.z); e.aim = turn(e.aim, a, 5 * dt); if (e.cd <= 0 && Math.abs(turn(e.aim, a, 9) - e.aim) < .3 && this.sight(e, t)) this.shoot(e, t); }
+      }
+      if (e.built >= 1 && e.q.length) { e.prog += dt / DEF[e.q[0]].time; if (e.prog >= 1) {
+        e.prog = 0; const t = e.q.shift(); if (DEF[t].up) { this.up[e.team][t]++; continue; } const s = e.team ? -1 : 1; for (let n = DEF[t].n || 1; n--;) { const u = this.add(t, e.team, e.x + (Math.random() * 3 - 1.5), e.z - (e.r + 2) * s);
+        if (e.rally) u.order = { k: 'move', x: e.rally[0], z: e.rally[1] };
+        else if (t === 'coletor') u.order = { k: 'gather', n: this.nodeFor(e.x, e.z)?.i ?? 0 };
+        else u.order = { k: 'move', x: e.x + (8 + Math.random() * 6) * s, z: e.z - (10 + Math.random() * 6) * s }; }
+      } }
+    }
+    const us = [...this.ents.values()].filter(e => !e.D.b);
+    for (let i = 0; i < us.length; i++) { const a = us[i]; // separação entre unidades; coletores atravessam uns aos outros
+      for (let j = i + 1; j < us.length; j++) { const b = us[j]; if (!!a.D.air !== !!b.D.air || (a.order.k === 'gather' && b.order.k === 'gather')) continue;
+        const dx = a.x - b.x, dz = a.z - b.z, m = a.r + b.r + .25; if (Math.abs(dx) > m || Math.abs(dz) > m) continue; const d = hyp(dx, dz) || .01; if (d >= m) continue;
+        const p = (m - d) / d * .5, wa = b.r / (a.r + b.r) * (a.drive ? .2 : 1), wb = a.r / (a.r + b.r) * (b.drive ? .2 : 1); a.x += dx * p * wa; a.z += dz * p * wa; b.x -= dx * p * wb; b.z -= dz * p * wb; } }
+    for (const u of us) if (!u.drive) collide(u, u.r, u.D.air ? [] : this.solids);
+    this.supplies();
+    let re = 0; const luta = this.drive[0] || this.drive[1];
+    for (const e of this.ents.values()) if (e.dead) {
+      this.ents.delete(e.id); this.ev.push(['d', e.id, e.t, e.x, e.y, e.z, e.team]); if (e.D.b) re = 1; if (this.drive[e.team] === e) this.drive[e.team] = null;
+      if (luta && !e.drive && e.t !== 'alvo') { const p = (e.D.b ? 1 : e.D.army ? (this.missao ? .3 : .12) : 0) * (e.t === 'cria' ? .5 : 1); if (Math.random() < p) this.drop(Math.random() < .6 ? CAIXA.mun : CAIXA.vida, e.x, e.z); }
+    }
+    if (re) this.regrid();
+    if (!this.livre) for (const t of [0, 1]) if (!this.own(t, e => e.t === 'central').length) this.over = { win: 1 - t };
+  }
+  // Cada jogador recebe só o que suas unidades enxergam: o servidor não vaza o mapa.
+  snap(team, all) {
+    const eyes = this.own(team, () => true), sees = (x, z, r = 0) => all || eyes.some(u => hyp(u.x - x, u.z - z) < u.D.vis * (u.drive ? 2.6 : 1) + r), vis = new Set(), R = v => Math.round(v * 100) / 100, e = [];
+    for (const u of this.ents.values()) {
+      const s = u.team === team || sees(u.x, u.z, u.r); if (s) { vis.add(u.id); if (u.D.b) this.seen[team].add(u.id); } else if (!(u.D.b && this.seen[team].has(u.id))) continue;
+      const row = [u.id, TYPES.indexOf(u.t), u.team, R(u.x), R(u.y), R(u.z), R(u.yaw), R(u.aim), Math.ceil(u.hp), u.D.b ? R(u.built) : u.carry ? 1 + (u.cg || 0) : 0, u.moving || (u.drive && (u.drive.f || u.drive.s)) ? 1 : 0, R(u.pitch)];
+      if (u.team === team) row.push(u.D.b ? [u.q, R(u.prog)] : u.order.k, u.drive ? 1 : 0); e.push(row);
+    }
+    const [s, c] = this.supply(team), me = this.drive[team];
+    return { t: R(this.time), ore: this.ore[team], gas: this.gas[team], up: this.up[team], s, c, e, n: this.nodes.map(n => n.ore), me: me ? me.id : 0, cd: me ? R(me.cd) : 0, w: me && me.t === 'soldado' ? [me.arma, me.mun[me.arma], R(me.rl), me.res[me.arma] === Infinity ? -1 : me.res[me.arma]] : 0, cx: this.cx.filter(c => sees(c.x, c.z)).map(c => [c.id, c.k, R(c.x), R(c.z)]),m: this.missao ? this.missao.estado(this) : undefined, over: this.over, st: this.over ? this.stats : undefined, ev: this.ev.filter(v => vis.has(v[1]) || (v[0] === 'd' ? v[6] === team || sees(v[3], v[5]) : sees(v[6], v[8]))).map(v => v.map(x => typeof x === 'number' ? R(x) : x)) };
+  }
+}
+
+// Adversário controlado pela máquina. Usa os mesmos comandos de um jogador.
+class Bot {
+  constructor(team, hard = 1) { this.team = team; this.hard = hard; this.t = 0; this.wave = [150, 85, 50][hard]; this.n = [4, 7, 10][hard]; }
+  think(S, dt) {
+    this.t -= dt; this.wave -= dt; if (this.t > 0) return; this.t = [2.6, 1, .5][this.hard];
+    const T = this.team, own = t => S.own(T, e => e.t === t), [bx, bz] = BASE[T], w = own('coletor'), c = own('central')[0]; if (!c) return;
+    for (const u of w) if (u.order.k === 'idle') S.cmd(T, { k: 'gather', ids: [u.id], n: (T + (u.id % 6) * 2) });
+    if (w.length >= 6 && w.filter(u => u.order.k === 'gather' && S.nodes[u.order.n]?.g).length < 3) { const u = w.find(u => u.order.k === 'gather' && !S.nodes[u.order.n].g && !u.carry); if (u) S.cmd(T, { k: 'gather', ids: [u.id], n: GAS0 + T }); }
+    if (own('hangar').length && S.ore[T] > 330 && !c.q.length) S.cmd(T, { k: 'train', id: c.id, t: Math.random() < .5 ? 'arma' : 'couraca' });
+    if (w.length < [8, 11, 14][this.hard] && !c.q.length) S.cmd(T, { k: 'train', id: c.id, t: 'coletor' });
+    const want = ['quartel', 'fabrica', 'hangar'].find(t => !own(t).length) || (S.ore[T] > 450 ? ['quartel', 'fabrica', 'hangar'][Math.random() * 3 | 0] : S.time > 120 && own('torre').length < 2 + this.hard ? 'torre' : null);
+    const busy = w.some(u => u.order.k === 'build');
+    if (want && !busy && S.pay(T, DEF[want]) && S.tech(T, want) && w.length) for (let i = 0; i < 30; i++) {
+      const a = Math.random() * 6.28, r = 13 + Math.random() * 14, x = bx + Math.cos(a) * r, z = bz + Math.sin(a) * r;
+      if (S.canPlace(want, x, z)) { S.cmd(T, { k: 'build', t: want, ids: [w[0].id], x, z }); break; }
+    }
+    const save = want && !busy && S.time > 40 && S.tech(T, want) && w.length >= 7 ? DEF[want].cost * .6 : 0;
+    for (const t of ['hangar', 'fabrica', 'quartel']) for (const b of own(t)) { const m = t === 'quartel' && Math.random() < .4 ? 'cria' : b.D.makes[0]; if (b.q.length < 2 && S.ore[T] - save >= DEF[m].cost) S.cmd(T, { k: 'train', id: b.id, t: m }); }
+    const army = S.own(T, e => e.D.army && !e.drive), idle = army.filter(u => u.order.k === 'idle').map(u => u.id);
+    const inv = S.own(1 - T, e => hyp(e.x - bx, e.z - bz) < 32)[0], goal = S.own(1 - T, e => e.t === 'central')[0];
+    if (inv && idle.length) S.cmd(T, { k: 'amove', ids: idle, x: inv.x, z: inv.z });
+    else if (this.wave <= 0 && army.length >= this.n && goal) { S.cmd(T, { k: 'amove', ids: army.map(u => u.id), x: goal.x, z: goal.z }); this.wave = [120, 75, 45][this.hard]; this.n = Math.min(this.n + 3, 24); }
+    else { const far = army.filter(u => u.order.k === 'idle' && hyp(u.x - bx, u.z - bz) > 40).map(u => u.id); if (far.length && goal) S.cmd(T, { k: 'amove', ids: far, x: goal.x, z: goal.z }); }
+  }
+}
+// ───────── Missões: roteiro em passos, rodando sobre a mesma simulação ─────────
+const longe = (u, m) => !u || hyp(u.x - m[0], u.z - m[1]) > 4.5;
+const MISSOES = [
+  { nome: 'Pouso de emergência', hora: 'noite', resumo: 'Soldado. Aprenda a atirar, recarregar e aguentar o enxame.', t: 'soldado', ini: [-70, -8], passos: [
+    { txt: 'Ande com WASD até o sinalizador. Shift corre, Espaço pula, F liga a lanterna.', m: [-56, 4], ok: (S, M) => !longe(M.h, M.p.m) },
+    { txt: 'Acerte os três alvos. Botão direito mira com precisão.', on: (S, M) => M.cria('alvo', [[-44, 2], [-42, 9], [-46, -3]]), limpa: 1 },
+    { txt: 'Troque de arma com 1 a 4 e recarregue com R.', on: (S, M) => { M.h.trocas = M.h.recargas = 0; if (M.h.mun[0] > 30) M.h.mun[0] = 30; }, ok: (S, M) => M.h && M.h.trocas > 0 && M.h.recargas > 0 },
+    { txt: 'Enxame chegando. A escopeta resolve de perto.', on: (S, M) => M.cria('cria', M.roda(-22, 4, 5, 7)), limpa: 1 },
+    { txt: 'Siga até o posto avançado. Caixa amarela repõe munição, verde recupera vida.', m: [-18, 2], ok: (S, M) => !longe(M.h, M.p.m) },
+    { txt: 'Atiradores à frente. Tiro na cabeça dobra o dano. Na luneta da Agulha (3), N liga a visão noturna.', on: (S, M) => { M.ajuda('soldado', [[-22, 5], [-22, 0]]); M.cria('soldado', [[8, -8], [12, -3], [4, -14]]); }, limpa: 1 },
+    { txt: 'Defenda o posto. Aperte Q para mandar a tropa atacar onde você mira.', m: [-18, 2], on: (S, M) => M.ondas([['cria', 9], ['cria', 12], ['soldado', 4], ['cria', 14]], [[18, -20], [-4, -34], [2, 30]], 13), limpa: 1 },
+    { txt: 'Um Bruto. Dê a volta e acerte o núcleo exposto nas costas.', on: (S, M) => { M.cria('bruto', [[10, -24]]); M.cria('cria', M.roda(6, -26, 4, 5)); }, limpa: 1 },
+    { txt: 'Corra até o ponto de resgate.', m: [-34, -38], ok: (S, M) => !longe(M.h, M.p.m) } ] },
+  { nome: 'Casco e torre', hora: 'tarde', resumo: 'Tanque. Flanqueie blindados e derrube as defesas.', t: 'tanque', ini: [-56, 44], passos: [
+    { txt: 'A e D giram o casco, o mouse gira a torre. Vá até o sinalizador.', m: [-34, 24], ok: (S, M) => !longe(M.h, M.p.m) },
+    { txt: 'Esmague o enxame. O tiro explode em área.', on: (S, M) => M.cria('cria', M.roda(-8, 14, 6, 12)), limpa: 1 },
+    { txt: 'Derrube os dois obeliscos.', on: (S, M) => { M.ajuda('tanque', [[-38, 30]]); M.ajuda('soldado', [[-40, 26], [-42, 28], [-40, 32]]); M.cria('torre', [[-4, -14], [10, -32]]); S.regrid(); }, limpa: 1 },
+    { txt: 'Blindados inimigos. A traseira sofre o dobro do dano.', on: (S, M) => M.cria('tanque', [[22, -24], [30, -30], [26, -40]]), limpa: 1 },
+    { txt: 'Destrua o Arco e encerre a produção deles.', on: (S, M) => { M.cria('quartel', [[44, -44]]); S.regrid(); M.cria('soldado', [[38, -38], [42, -36], [36, -42], [46, -36]]); }, limpa: 1 } ] },
+  { nome: 'Linha de suprimento', hora: 'tarde', resumo: 'Comando. Monte a base e junte as duas formas de jogar.', t: null, base: 1, passos: [
+    { txt: 'Selecione um Coletor e clique com o direito na fumarola verde para colher gás.', m: [-64.7, 45], ok: S => S.own(0, u => u.t === 'coletor' && u.order.k === 'gather' && S.nodes[u.order.n]?.g).length > 0 },
+    { txt: 'Com um Coletor selecionado, construa uma Torre na entrada da base.', m: [-31, 45], ok: S => S.own(0, e => e.t === 'torre').length > 0 },
+    { txt: 'Clique no Quartel e treine três Soldados.', m: [-37, 57], on: (S, M) => { M.n0 = S.own(0, e => e.t === 'soldado').length; }, ok: (S, M) => S.own(0, e => e.t === 'soldado').length >= M.n0 + 3 },
+    { txt: 'Ataque chegando. Selecione uma unidade e aperte E para lutar de dentro dela.', m: [-31, 45], on: (S, M) => M.ondas([['cria', 8], ['cria', 10], ['soldado', 4]], [[-4, 10], [-20, -6]], 12), limpa: 1 },
+    { txt: 'Contra-ataque: destrua a Cratera inimiga.', m: [54, -54], on: (S, M) => { S.ore[0] += 500; S.gas[0] += 200; M.cria('central', [[54, -54]]); M.cria('torre', [[42, -46]]); M.cria('soldado', [[46, -44], [44, -50], [50, -42]]); S.regrid(); }, limpa: 1 } ] }
+];
+class Missao {
+  constructor(S, i) {
+    this.def = MISSOES[i]; this.i = i; this.n = -1; this.alvos = []; this.fila = []; this.volta = 0; this.mortes = 0; this.h = null; S.livre = 1; S.missao = this; S.bots = [this]; this.S = S;
+    if (this.def.base) { S.ore = [300, 0]; S.gas = [60, 0]; S.add('central', 0, -54, 54, 1); S.add('quartel', 0, -37, 57, 1); for (let k = 0; k < 6; k++) S.add('coletor', 0, -47, 50 + k * 2).order = { k: 'gather', n: (k % 6) * 2 }; for (let k = 0; k < 3; k++) S.add('soldado', 0, -42 + k * 2, 44); S.add('tanque', 0, -48, 41); }
+    else { this.pos = this.def.ini; this.h = S.add(this.def.t, 0, ...this.pos); }
+    S.regrid(); this.avanca(S);
+  }
+  avanca(S) { if (this.p && this.p.m) this.pos = this.p.m; this.n++; this.p = this.def.passos[this.n]; this.alvos = []; this.fila = []; if (!this.p) { S.over = { win: 0 }; return; } if (this.p.on) this.p.on(S, this);
+    if (this.def.t && this.p.m && this.n > 0) { const [x, z] = this.p.m; S.drop(CAIXA.vida, x + 2.5, z - 2, 1e9); if (this.def.t === 'soldado') S.drop(CAIXA.mun, x - 2.5, z - 2, 1e9); } /* suprimento nos pontos de passagem */ this.total = this.alvos.length + this.fila.reduce((a, f) => a + f.n, 0); }
+  cria(t, l) { for (const [x, z] of l) { const e = this.S.add(t, 1, x, z, 1); this.alvos.push(e); if (e.D.army && t !== 'tanque') e.caca = 1; } }
+  ajuda(t, l) { for (const [x, z] of l) this.S.add(t, 0, x, z); }
+  roda(x, z, r, n) { return Array.from({ length: n }, (_, i) => [x + Math.cos(i * 2.4) * r * Math.sqrt((i + 1) / n), z + Math.sin(i * 2.4) * r * Math.sqrt((i + 1) / n)]); }
+  ondas(l, pts, dt) { this.fila = l.map(([t, n], i) => ({ t, n, em: 3 + i * dt, p: pts[i % pts.length] })); }
+  think(S, dt) {
+    this.cl = (this.cl || 0) - dt; for (const f of this.fila) if ((f.em -= dt) <= 0) { this.cria(f.t, this.roda(...f.p, 5, f.n)); f.foi = 1; } this.fila = this.fila.filter(f => !f.foi);
+    if (this.h && this.h.dead) { this.h = null; this.volta = 3; this.mortes++; } if (!this.h && this.def.t && (this.volta -= dt) <= 0) this.h = S.add(this.def.t, 0, ...this.pos);
+    if (this.h && S.time - (this.h.hit || -9) > 4) this.h.hp = Math.min(this.h.D.hp, this.h.hp + this.h.D.hp * .12 * dt); // o herói se recupera fora de combate
+    if (this.cl <= 0) { this.cl = 1; for (const e of this.alvos) if (e.caca && !e.dead && e.order.k === 'idle' && !S.ents.get(e.tg)) { const a = this.h || S.near(S.own(0, () => true), e.x, e.z); if (a) e.order = { k: 'amove', x: a.x, z: a.z }; } }
+    if (this.p && (this.p.limpa ? !this.fila.length && this.alvos.every(e => e.dead) : this.p.ok(S, this))) this.avanca(S);
+  }
+  estado() { const p = this.p; return { i: this.i, n: this.n, de: this.def.passos.length, txt: p ? p.txt : '', m: p && p.m, h: this.h ? this.h.id : 0, so: this.def.t ? 1 : 0, falta: p && p.limpa ? this.alvos.filter(e => !e.dead).length + this.fila.reduce((a, f) => a + f.n, 0) : 0, total: this.total, vivos: this.alvos.filter(e => !e.dead).slice(0, 30).map(e => [Math.round(e.x), Math.round(e.z)]), mortes: this.mortes }; }
+}
+const api = { Sim, Bot, Missao, MISSOES, ARMAS, CAIXA, DEF, TYPES, ROCKS, NODES, BASE, HALF, GAS0, driveStep, clamp, fwd };
+if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FV = api;
+})(globalThis);
