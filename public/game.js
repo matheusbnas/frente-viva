@@ -74,14 +74,14 @@ try { third = localStorage.getItem('fv-3p') === '1'; OPT = { ...OPT, ...JSON.par
 
 function start(n) {
   for (const e of E.values()) drop(e); E.clear(); for (const c of CR.values()) scene.remove(c); CR.clear(); sel.clear(); groups = {}; fp = null; trans = null; place = null; S = null; ended = false; step = 0; firing = false; keys = {}; amove = false; cardKey = '';
-  if (net) net.close(); net = n; team = n.team; const demo = n.demo; mode = demo ? 'menu' : 'rts';
+  if (net) net.close(); net = n; team = n.team; calaVoz(); vozSel = ''; const demo = n.demo; if (!demo) for (const t of TYPES) carregaVoz(team + t); mode = demo ? 'menu' : 'rts';
   $('menu').hidden = !demo; $('hud').hidden = demo; $('end').hidden = true; $('fp').hidden = true; setFP(false); fogM.visible = !demo; view.visible = false; M = null; heroi = 0; document.body.classList.remove('solo'); $('obj').hidden = true; mood(0); $('quit').textContent = demo ? '' : 'Sair';
   const b = BASE[team]; C = { x: b[0] + (team ? -6 : 6), z: b[1] + (team ? 8 : -6), h: 44 };
   if (!demo && !(n.missao >= 0)) tip('Selecione o soldado, o tanque ou o caça e aperte E para lutar em primeira pessoa.', 12);
 }
 function drop(e) { scene.remove(e.m); }
 function onSnap(s) {
-  const now = performance.now(); S = s; const alive = new Set();
+  const now = performance.now(), novo = E.size > 0; S = s; const alive = new Set();
   for (const r of s.e) {
     const id = r[0]; alive.add(id); let e = E.get(id);
     if (!e) {
@@ -90,7 +90,7 @@ function onSnap(s) {
       if (pernas(t, k)) e.legs = pernas(t, k).map(([n, x, y, z]) => { const l = mk(n, e.hull); l.position.set(x, y, z); return l; }); if (t === 'central') e.spin = mk('central_gira'); if (t === 'torre') e.tur = mk('torre2'); if (D.b && t !== 'alvo') land.pad(id + ':' + r[3], r[3], r[5], D.r);
       if (t === 'tanque') e.tur = mk('tanque2'); if (RODAS[t]) e.wheels = rodas(t, k).map(([n, x, y, z, r]) => { const w = mk(n, e.hull); w.position.set(x, y, z); w.r = r; return w; });
       if (t === 'coletor') { e.cr = new THREE.Mesh(crystal, mats.metal); e.cr.position.set(0, 2, .5); e.m.add(e.cr); }
-      e.m.position.set(e.x, e.y, e.z); scene.add(e.m); E.set(id, e);
+      e.m.position.set(e.x, e.y, e.z); scene.add(e.m); E.set(id, e); if (novo && e.team === team && !D.b) fala(t, 'p', e);
     }
     e.f = [e.x, e.y, e.z, e.yaw, e.aim]; e.to = [r[3], r[4], r[5], r[6], r[7]]; e.at = now; if (r[8] < e.hp) { e.hitAt = now; if (fp && fp.id === id) hurtV = 1; } e.hp = r[8]; e.st = r[9]; e.mov = r[10]; e.pitch = r[11]; e.x2 = r[12]; e.drv = r[13];
   }
@@ -167,6 +167,68 @@ function sound(k, p, s = 1) {
   n.connect(f).connect(e).connect(g); n.start(t, Math.random() * .3, L); if (k === 'die' && s > 1 && BUF.pesado) sample('pesado', p, .7 * s * .5, .45);
 }
 
+// Vozes: cada unidade tem um arquivo com todas as suas falas; vozes.js diz onde cada uma começa.
+// p: ficou pronta, t: entrou na fila, s: selecionada, o: ordem, a: ataque, c: construir, x: clicada demais
+const VOZ = {}, vozUlt = {}; let vozAt = null, vozFim = 0, vozIni = 0, vozSel = '', vozN = 0;
+function carregaVoz(k) { if (!AC || !FVV[k]) return null; return VOZ[k] || (VOZ[k] = { b: null, p: fetch('a/voz/' + k + '.mp3').then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(d => AC.decodeAudioData(d)).then(b => { VOZ[k].b = b; }).catch(() => { setTimeout(() => delete VOZ[k], 5000); }) }); }
+function calaVoz() { if (!vozAt) return; const { s, m: g } = vozAt; vozAt = null; vozFim = 0; g.gain.setTargetAtTime(0, AC.currentTime, .015); try { s.stop(AC.currentTime + .08); } catch (e) {} }
+// Onde se ouve: dentro da unidade em primeira pessoa, ou o centro da tela a partir da altura da câmera
+const ouvido = (x, z) => fp ? Math.hypot(x - fp.x, z - fp.z) : Math.hypot(x - C.x, z - C.z, C.h * .6), pv = V();
+function lado(x, y, z) { pv.set(x, y, z).applyMatrix4(cam.matrixWorldInverse); return clamp(pv.x * 1.3 / (Math.abs(pv.z) + Math.abs(pv.x) + 6), -.85, .85); }
+const pedras = (x, z) => Math.min(1, ROCKS.reduce((s, r) => s + clamp(1 - (Math.hypot(x - r[0], z - r[1]) - r[2]) / 14, 0, 1), 0)); // 0 em campo aberto, 1 junto das rochas
+let eco = null;
+function ecoar() { // eco das rochas: ruído que se apaga em pouco mais de um segundo
+  if (eco) return eco; const n = AC.sampleRate * 1.3 | 0, b = AC.createBuffer(2, n, AC.sampleRate); for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); let l = 0; for (let i = 0; i < n; i++) { l += (Math.random() * 2 - 1 - l) * .35; d[i] = i < AC.sampleRate * .03 ? 0 : l * (1 - i / n) ** 3; } }
+  eco = AC.createConvolver(); eco.buffer = b; eco.connect(AC.destination); return eco;
+}
+// A voz acompanha a unidade enquanto ela fala. No comando há um volume mínimo, para a resposta de longe não sumir.
+function posVoz(ja) {
+  if (!vozAt || !AC) return; const { e, g, p, f, w } = vozAt, t = AC.currentTime, meu = !e || (fp && fp.id === e.id), d = meu ? 0 : ouvido(e.x, e.z), set = (a, v) => ja ? a.setValueAtTime(v, t) : a.setTargetAtTime(v, t, .06);
+  const v = meu ? 1 : fp ? Math.max(.2, clamp(1 - d / 75, 0, 1) ** 1.5) : clamp(1.15 - d / 130, .45, 1); set(g.gain, .8 * v); set(f.frequency, meu ? 16000 : 2600 + 13000 * clamp(1 - d / 90, 0, 1)); if (p) set(p.pan, meu ? 0 : lado(e.x, e.y + 1, e.z)); set(w.gain, e ? .05 + .55 * pedras(e.x, e.z) : .05);
+}
+function fala(t, c, e, tentou) {
+  const k = team + t, F = FVV[k] && FVV[k][c]; if (!AC || !F || muted || mode === 'menu' || document.hidden) return; const v = carregaVoz(k), now = AC.currentTime;
+  if (!v.b) { if (!tentou) { const m = performance.now(); v.p.then(() => { if (v.b && performance.now() - m < 1200) fala(t, c, e, 1); }); } return; }
+  if (c === 'p' ? now < vozFim : now - vozIni < .35 && now < vozFim) return; // "pronto" não corta outra fala; cliques em rajada não se atropelam
+  calaVoz(); let i = Math.random() * F.length | 0; if (F.length > 1 && i === vozUlt[k + c]) i = (i + 1) % F.length; vozUlt[k + c] = i;
+  const s = AC.createBufferSource(), m = AC.createGain(), g = AC.createGain(), f = AC.createBiquadFilter(), w = AC.createGain(), p = AC.createStereoPanner ? AC.createStereoPanner() : null; s.buffer = v.b; f.type = 'lowpass'; s.connect(m).connect(f).connect(g); if (p) g.connect(p).connect(AC.destination); else g.connect(AC.destination); g.connect(w).connect(ecoar()); s.onended = () => { w.disconnect(); };
+  vozAt = { s, m, g, p, f, w, e }; posVoz(1); s.start(0, F[i][0], F[i][1] + .1); vozIni = now; vozFim = now + F[i][1];
+}
+// Num grupo, quem responde é a unidade mais cara
+function falaDe(ids, c) { const e = ids.map(i => E.get(i)).filter(Boolean).sort((a, b) => b.D.cost - a.D.cost)[0]; if (e) fala(e.t, c, e); }
+function falaSel() { const ids = units().filter(i => E.get(i).team === team), k = ids.join(); if (!ids.length) { vozSel = ''; return; } vozN = k === vozSel ? vozN + 1 : 1; vozSel = k; falaDe(ids, vozN > 4 ? 'x' : 's'); }
+
+// Som do cenário, todo sintetizado: vento, água, lava e máquinas. Cada camada vem do ponto mais próximo de quem ouve.
+let CEN = null, cenT = 0, bolhaT = 0, obraT = 0;
+const perto = (d, R) => clamp(1 - d / R, 0, 1) ** 2;
+function montaCenario() {
+  const n = AC.sampleRate * 7, b = AC.createBuffer(1, n, AC.sampleRate), x = b.getChannelData(0); for (let i = 0; i < n; i++) x[i] = Math.random() * 2 - 1;
+  const m = AC.createGain(); m.gain.value = 0; m.connect(AC.destination); CEN = { m };
+  const camada = (nome, filtros, osc) => { const g = AC.createGain(), p = AC.createStereoPanner ? AC.createStereoPanner() : null, fs = filtros.map(([tipo, hz, q]) => { const f = AC.createBiquadFilter(); f.type = tipo; f.frequency.value = hz; f.Q.value = q || .5; return f; }); g.gain.value = 0; fs.forEach((f, i) => f.connect(fs[i + 1] || g));
+    if (osc) for (const [tipo, hz] of osc) { const o = AC.createOscillator(); o.type = tipo; o.frequency.value = hz; o.connect(fs[0]); o.start(); } else { const s = AC.createBufferSource(); s.buffer = b; s.loop = true; s.connect(fs[0]); s.start(0, Math.random() * 6); }
+    if (p) g.connect(p).connect(m); else g.connect(m); CEN[nome] = { g, p, f: fs[0] }; };
+  camada('vento', [['bandpass', 380, .7]]); camada('agua', [['lowpass', 900], ['highpass', 260]]); camada('lava', [['lowpass', 150, .8]]); camada('base', [['lowpass', 210]], [['sawtooth', 55], ['triangle', 82.7], ['sine', 110.6]]);
+}
+function estalo(x, y, z, R, k, faz) { const v = perto(ouvido(x, z), R) * k; if (v < .003) return; const g = AC.createGain(), p = AC.createStereoPanner ? AC.createStereoPanner() : null; if (p) { p.pan.value = lado(x, y, z); g.connect(p).connect(CEN.m); } else g.connect(CEN.m); faz(g, v, AC.currentTime); }
+function cenario(dt, now) {
+  if (!AC) return; const on = mode !== 'menu' && !muted && !ended && S; if (!CEN) { if (!on) return; montaCenario(); }
+  if ((cenT += dt) < .08) return; const passo = cenT; cenT = 0; const t = AC.currentTime, vai = (a, v, s = .25) => a.setTargetAtTime(v, t, s); vai(CEN.m.gain, !on ? 0 : t < vozFim ? .55 : 1, on ? .15 : .05); if (!on) return; // abaixa enquanto alguém fala
+  const x0 = fp ? fp.x : C.x, z0 = fp ? fp.z : C.z, s = now / 1000, por = (nome, v, x, y, z) => { const c = CEN[nome]; vai(c.g.gain, v); if (c.p) vai(c.p.pan, v > .001 ? lado(x, y, z) : 0); };
+  // vento: rajadas lentas; sopra mais no alto e menos entre as rochas
+  const raj = .5 + .3 * Math.sin(s * .37) + .2 * Math.sin(s * .91 + 2), alto = clamp((fp ? fp.y || 0 : C.h) / 60, 0, 1); vai(CEN.vento.g.gain, (.09 + .12 * raj) * (.75 + .6 * alto) * (1 - .45 * pedras(x0, z0)), .5); vai(CEN.vento.f.frequency, 260 + 330 * raj, .6);
+  // água: rio, mais forte e grave na cheia, ou lago mais próximo
+  const [, rx, rz] = rioPerto(x0, z0), nv = rioNivel(S.t, !!S.m); let av = perto(Math.max(0, ouvido(rx, rz) - rioLargura(nv)), 60 + nv * 50) * (.26 + .24 * nv), ax = rx, az = rz;
+  for (const [x, z, r] of LAGOS) { const v = perto(Math.max(0, ouvido(x, z) - r), 40) * .1; if (v > av) { av = v; ax = x; az = z; } } por('agua', av * (.9 + .1 * Math.sin(s * 1.7)), ax, 0, az); vai(CEN.agua.f.frequency, 1100 - 450 * nv);
+  // lava: ronco contínuo e bolhas
+  const l = POCAS.reduce((a, b) => Math.hypot(a[0] - x0, a[1] - z0) - a[2] < Math.hypot(b[0] - x0, b[1] - z0) - b[2] ? a : b); por('lava', perto(Math.max(0, ouvido(l[0], l[1]) - l[2]), 55) * .5, l[0], 0, l[1]);
+  if ((bolhaT -= passo) < 0) { bolhaT = .12 + Math.random() * .5; estalo(l[0] + RN(l[2]), 0, l[1] + RN(l[2]), 55, .22, (g, v, t) => { const o = AC.createOscillator(), f = 70 + Math.random() * 90; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 2.6, t + .13); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(v, t + .03); g.gain.exponentialRampToValueAtTime(.0005, t + .16); o.connect(g); o.start(t); o.stop(t + .18); }); }
+  // base: zumbido do prédio pronto mais próximo e marteladas nas obras em andamento
+  let bp = null, bd = 1e9; const obras = []; for (const e of E.values()) if (e.D.b && e.t !== 'alvo') { const d = Math.max(0, ouvido(e.x, e.z) - e.D.r); if (e.st >= 1) { if (d < bd) { bd = d; bp = e; } } else if (e.team === team && e.x2 && e.x2[2]) obras.push(e); }
+  por('base', bp ? perto(bd, 48) * (bp.t === 'fabrica' || bp.t === 'central' ? .04 : .026) : 0, bp ? bp.x : 0, 2, bp ? bp.z : 0);
+  if ((obraT -= passo) < 0) { obraT = .28 + Math.random() * .4; if (obras.length) { const e = obras[Math.random() * obras.length | 0]; estalo(e.x, 1, e.z, 70, .16, (g, v, t) => { const f = 900 + Math.random() * 700; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0005, t + .16); for (const k of [1, 2.76]) { const o = AC.createOscillator(); o.type = 'triangle'; o.frequency.value = f * k; o.connect(g); o.start(t); o.stop(t + .18); } }); } }
+}
+document.addEventListener('visibilitychange', () => { if (AC) document.hidden ? AC.suspend() : AC.resume(); }); // aba escondida: silêncio total
+
 // ───────── Primeira pessoa ─────────
 const view = new THREE.Group(); cam.add(view); view.visible = false;
 const vmMesh = new THREE.Mesh(new THREE.BufferGeometry(), mats.metal); view.add(vmMesh);
@@ -200,7 +262,7 @@ function nextUnit() {
 function squad() { // Comando dado de dentro da unidade: a tropa próxima ataca o ponto mirado
   const d = V(0, 0, -1).applyQuaternion(cam.quaternion); let t = d.y < -.01 ? -cam.position.y / d.y : 45; t = Math.min(t, 60); const x = fp.x + d.x * t, z = fp.z + d.z * t;
   const ids = [...E.values()].filter(e => e.team === team && e.D.army && e.id !== fp.id && Math.hypot(e.x - fp.x, e.z - fp.z) < 45).map(e => e.id);
-  if (ids.length) { net.send({ k: 'amove', ids, x, z }); ping(x, z, '#ffd77a'); } tip(ids.length ? ids.length + (ids.length > 1 ? ' unidades atacando a posição' : ' unidade atacando a posição') : 'Nenhuma tropa por perto', 2);
+  if (ids.length) { net.send({ k: 'amove', ids, x, z }); ping(x, z, '#ffd77a'); falaDe(ids, 'a'); } tip(ids.length ? ids.length + (ids.length > 1 ? ' unidades atacando a posição' : ' unidade atacando a posição') : 'Nenhuma tropa por perto', 2);
 }
 
 // ───────── Entrada em modo comando ─────────
@@ -212,9 +274,10 @@ const ringG = new THREE.RingGeometry(.9, 1, 40);
 const units = () => [...sel].filter(i => E.has(i) && !E.get(i).D.b), bld = () => { const e = sel.size === 1 && E.get([...sel][0]); return e && e.D.b && e.team === team ? e : null; };
 function order(x, z, t, atk) {
   const ids = units(), b = bld(); if (b) { net.send({ k: 'rally', id: b.id, x, z }); ping(x, z, '#fff1da'); return; } if (!ids.length) return;
-  if (t && t.team !== team) { net.send({ k: 'attack', ids, t: t.id }); ping(t.x, t.z, '#ff5a3c'); return; }
-  const n = NODES.findIndex((n, i) => S.n[i] > 0 && Math.hypot(n[0] - x, n[1] - z) < 2.4); if (n >= 0 && !atk) { net.send({ k: 'gather', ids, n }); ping(NODES[n][0], NODES[n][1], '#8ff0c8'); return; }
-  net.send({ k: atk ? 'amove' : 'move', ids, x, z }); ping(x, z, atk ? '#ff5a3c' : '#fff1da');
+  if (t && t.team !== team) { net.send({ k: 'attack', ids, t: t.id }); ping(t.x, t.z, '#ff5a3c'); falaDe(ids, 'a'); return; }
+  if (t && t.D.b && t.st < 1 && !atk && ids.some(i => E.get(i).t === 'coletor')) { if (!t.x2[2]) { net.send({ k: 'obra', id: t.id, ids }); falaDe(ids.filter(i => E.get(i).t === 'coletor'), 'c'); } ping(t.x, t.z, '#8ff0c8'); return; }
+  const n = NODES.findIndex((n, i) => S.n[i] > 0 && Math.hypot(n[0] - x, n[1] - z) < 2.4); if (n >= 0 && !atk) { net.send({ k: 'gather', ids, n }); ping(NODES[n][0], NODES[n][1], '#8ff0c8'); falaDe(ids, 'o'); return; }
+  net.send({ k: atk ? 'amove' : 'move', ids, x, z }); ping(x, z, atk ? '#ff5a3c' : '#fff1da'); falaDe(ids, atk ? 'a' : 'o');
 }
 const okPlace = (t, x, z) => Math.max(Math.abs(x), Math.abs(z)) < HALF - DEF[t].r - 2 && rioPerto(x, z)[0] > RIO_CHEIO + DEF[t].r + 2 && POCAS.every(l => Math.hypot(l[0] - x, l[1] - z) > l[2] + DEF[t].r + 2) && solids.every(s => Math.hypot(s[0] - x, s[1] - z) > s[2] + DEF[t].r + 2.5);
 const gl = $('gl');
@@ -223,7 +286,7 @@ gl.addEventListener('mousedown', ev => {
   const p = ground(ev.clientX, ev.clientY);
   if (ev.button === 2) { if (place || amove) { place = null; amove = false; return; } order(p.x, p.z, pick(ev.clientX, ev.clientY)); }
   else if (ev.button === 1) { ev.preventDefault(); drag = { pan: 1, x: ev.clientX, y: ev.clientY }; }
-  else if (place) { if (okPlace(place, p.x, p.z)) { net.send({ k: 'build', ids: units(), t: place, x: p.x, z: p.z }); ping(p.x, p.z, '#8ff0c8'); place = null; } else tip('Não dá para construir aqui', 2); }
+  else if (place) { if (okPlace(place, p.x, p.z)) { net.send({ k: 'build', ids: units(), t: place, x: p.x, z: p.z }); falaDe(units(), 'c'); ping(p.x, p.z, '#8ff0c8'); place = null; } else tip('Não dá para construir aqui', 2); }
   else if (amove) { order(p.x, p.z, pick(ev.clientX, ev.clientY), true); amove = false; }
   else drag = { x: ev.clientX, y: ev.clientY };
 });
@@ -237,7 +300,7 @@ addEventListener('mouseup', ev => {
   const x0 = Math.min(d.x, ev.clientX), x1 = Math.max(d.x, ev.clientX), y0 = Math.min(d.y, ev.clientY), y1 = Math.max(d.y, ev.clientY); if (!ev.shiftKey) sel.clear();
   if (x1 - x0 < 6 && y1 - y0 < 6) { const e = pick(ev.clientX, ev.clientY); if (e) { if (ev.detail > 1 && e.team === team) { for (const o of E.values()) if (o.t === e.t && o.team === team) { const [x, y] = proj(o.x, o.y, o.z); if (x > 0 && y > 0 && x < W && y < H) sel.add(o.id); } } else if (e.team === team || !sel.size) sel.add(e.id); } }
   else for (const e of E.values()) if (e.team === team && !e.D.b) { const [x, y] = proj(e.x, e.y + .8, e.z); if (x > x0 && x < x1 && y > y0 && y < y1) sel.add(e.id); }
-  ui();
+  ui(); falaSel();
 });
 addEventListener('contextmenu', e => { if (mode !== 'menu') e.preventDefault(); });
 gl.addEventListener('wheel', ev => { ev.preventDefault(); if (fp) return pickGun((want + (ev.deltaY > 0 ? 1 : 3)) % 4); if (mode === 'rts') C.h = clamp(C.h * (1 + Math.sign(ev.deltaY) * .1), 16, 78); }, { passive: false });
@@ -255,7 +318,7 @@ addEventListener('keydown', ev => {
   else if (k === 'KeyE') { const u = units(); if (u.length) enter(u.find(i => E.get(i).D.army) || u[0]); else if (M && M.h && E.has(M.h)) enter(M.h); else tip('Selecione uma unidade antes de apertar E', 3); }
   else if (k === 'KeyQ') act('amove'); else if (k === 'KeyH') act('stop'); else if (k === 'KeyF') { const b = BASE[team]; C.x = b[0]; C.z = b[1]; }
   else if (/^Key[ZXCVB]$/.test(k)) { const b = $('cmds').querySelectorAll('[data-h]')['ZXCVB'.indexOf(k[3])]; if (b) b.click(); }
-  else if (/^Digit[1-9]$/.test(k)) { const g = k[5]; if (ev.shiftKey) { groups[g] = [...sel]; tip('Grupo ' + g + ' salvo', 1.5); } else if (groups[g]) { sel = new Set(groups[g].filter(i => E.has(i))); const e = E.get([...sel][0]); if (e && keys.lg === g && performance.now() - keys.lt < 400) { C.x = e.x; C.z = e.z; } keys.lg = g; keys.lt = performance.now(); ui(); } }
+  else if (/^Digit[1-9]$/.test(k)) { const g = k[5]; if (ev.shiftKey) { groups[g] = [...sel]; tip('Grupo ' + g + ' salvo', 1.5); } else if (groups[g]) { sel = new Set(groups[g].filter(i => E.has(i))); const e = E.get([...sel][0]); if (e && keys.lg === g && performance.now() - keys.lt < 400) { C.x = e.x; C.z = e.z; } keys.lg = g; keys.lt = performance.now(); ui(); falaSel(); } }
 });
 addEventListener('keyup', ev => { keys[ev.code] = 0; }); addEventListener('blur', () => { keys = {}; firing = aiming = false; });
 
@@ -276,9 +339,10 @@ const poor = t => S.ore < DEF[t].cost ? 'Falta minério' : S.gas < (DEF[t].gas |
 const price = t => `<i class="o">${DEF[t].cost}</i>${DEF[t].gas ? `<i class="g">${DEF[t].gas}</i>` : ''}`;
 function act(a, t) {
   const ids = units(), b = bld();
-  if (a === 'amove' && ids.length) { amove = true; place = null; tip('Clique no ponto de ataque', 3); } else if (a === 'stop') net.send({ k: 'stop', ids }); else if (a === 'enter') enter(ids.find(i => E.get(i).D.army) || ids[0]);
-  else if (a === 'build') { if (poor(t)) return tip(poor(t), 2); place = t; amove = false; tip('Clique no terreno para construir. Botão direito cancela.', 3); }
-  else if (a === 'train' && b) { if (poor(t)) return tip(poor(t), 2); if (DEF[t].up && S.up[t] + b.x2[0].filter(q => q === t).length >= 3) return tip('Melhoria já está no nível máximo', 2); if (DEF[t].sup && S.s + DEF[t].sup > S.c) return tip('Limite de tropas. Construa mais um prédio para ampliar.', 3); net.send({ k: 'train', id: b.id, t }); } else if (a === 'cancel' && b) net.send({ k: 'cancel', id: b.id });
+  if (a === 'amove' && ids.length) { amove = true; place = null; tip('Clique no ponto de ataque', 3); falaDe(ids, 's'); } else if (a === 'stop') { net.send({ k: 'stop', ids }); falaDe(ids, 'o'); } else if (a === 'enter') { const i = ids.find(i => E.get(i).D.army) || ids[0]; enter(i); falaDe([i], 'o'); }
+  else if (a === 'obra' && b) { const w = [...E.values()].filter(e => e.team === team && e.t === 'coletor').map(e => e.id); if (!w.length) return tip('Você não tem Coletor. Treine um na Central.', 3); net.send({ k: 'obra', id: b.id, ids: w }); const d = i => Math.hypot(E.get(i).x - b.x, E.get(i).z - b.z); fala('coletor', 'c', E.get(w.sort((i, j) => d(i) - d(j))[0])); }
+  else if (a === 'build') { if (poor(t)) return tip(poor(t), 2); place = t; amove = false; tip('Clique no terreno para construir. Botão direito cancela.', 3); falaDe(ids, 's'); }
+  else if (a === 'train' && b) { if (poor(t)) return tip(poor(t), 2); if (DEF[t].up && S.up[t] + b.x2[0].filter(q => q === t).length >= 3) return tip('Melhoria já está no nível máximo', 2); if (DEF[t].sup && S.s + DEF[t].sup > S.c) return tip('Limite de tropas. Construa mais um prédio para ampliar.', 3); net.send({ k: 'train', id: b.id, t }); fala(t, 't', b); } else if (a === 'cancel' && b) net.send({ k: 'cancel', id: b.id });
 }
 $('cmds').addEventListener('click', ev => { const b = ev.target.closest('button'); if (b) { audio(); act(b.dataset.a, b.dataset.t); b.blur(); } });
 function ui() {
@@ -288,10 +352,10 @@ function ui() {
   const L = [...sel].map(i => E.get(i)).filter(Boolean), b = bld(), own = L.length && L[0].team === team, btn = (a, n, s, h, t = '', dis = 0) => `<button data-a="${a}" data-t="${t}" ${h && 'ZXCVB'.includes(h) ? 'data-h' : ''} class="${a === 'enter' ? 'go' : t ? 'pic' : ''}" ${dis ? 'disabled' : ''}>${t ? `<img src="${ICON[team + t]}" alt="">` : ''}<span>${n}<small>${s}</small></span>${t ? `<kbd>${h}</kbd>` : ''}</button>`;
   let pic = '', info = '<b>Nada selecionado</b><span>Clique numa unidade ou arraste para pegar um grupo. F volta à base.</span>', cmds = '';
   if (L.length) {
-    if (L.length === 1) { const e = L[0]; pic = ICON[e.team + e.t]; info = `<b>${nome(e.t, e.team)}${own ? '' : ' inimigo'}</b><span>Vida ${Math.max(0, e.hp)} de ${e.D.hp}`; if (e.D.b && e.st < 1) info += `, em construção ${Math.round(e.st * 100)}%`; else if (b && b.x2[0].length) info += `<br>Treinando ${b.x2[0].map(q => nome(q, team)).join(', ')} (${Math.round(b.x2[1] * 100)}%)`; info += '</span>'; }
+    if (L.length === 1) { const e = L[0]; pic = ICON[e.team + e.t]; info = `<b>${nome(e.t, e.team)}${own ? '' : ' inimigo'}</b><span>Vida ${Math.max(0, e.hp)} de ${e.D.hp}`; if (e.D.b && e.st < 1) info += `, ${b && !b.x2[2] ? 'obra parada em' : 'em construção'} ${Math.round(e.st * 100)}%`; else if (b && b.x2[0].length) info += `<br>Treinando ${b.x2[0].map(q => nome(q, team)).join(', ')} (${Math.round(b.x2[1] * 100)}%)`; info += '</span>'; }
     else { pic = ICON[L[0].team + L[0].t]; const c = {}; for (const e of L) c[e.t] = (c[e.t] || 0) + 1; info = `<b>${L.length} unidades</b><span>${Object.entries(c).map(([t, n]) => n + '× ' + nome(t, L[0].team)).join(', ')}</span>`; }
     if (own) {
-      if (b) { if (b.st >= 1) { cmds = b.D.makes.map((t, i) => btn('train', nome(t, team) + (DEF[t].up ? ' ' + Math.min(3, S.up[t] + 1) : ''), DEF[t].up && S.up[t] >= 3 ? 'nível máximo' : price(t), 'ZXCV'[i], t, b.x2[0].length >= 5 || (DEF[t].up && S.up[t] >= 3))).join(''); if (b.x2[0].length) cmds += btn('cancel', 'Cancelar', 'devolve o custo', ''); } }
+      if (b) { if (b.st >= 1) { cmds = b.D.makes.map((t, i) => btn('train', nome(t, team) + (DEF[t].up ? ' ' + Math.min(3, S.up[t] + 1) : ''), DEF[t].up && S.up[t] >= 3 ? 'nível máximo' : price(t), 'ZXCV'[i], t, b.x2[0].length >= 5 || (DEF[t].up && S.up[t] >= 3))).join(''); if (b.x2[0].length) cmds += btn('cancel', 'Cancelar', 'devolve o custo', ''); } else if (!b.x2[2]) cmds = btn('obra', 'Retomar obra', 'chama o ' + nome('coletor', team) + ' mais próximo', ''); }
       else { const has = t => [...E.values()].some(e => e.team === team && e.t === t && e.st >= 1); cmds = btn('enter', 'Entrar na unidade', 'primeira pessoa (E)', 'E') + btn('amove', 'Atacar', 'área (Q)', 'Q') + btn('stop', 'Parar', '(H)', 'H');
         if (L.every(e => e.t === 'coletor')) cmds += ['quartel', 'fabrica', 'hangar', 'torre', 'central'].map((t, i) => { const r = DEF[t].req, ok = !r || has(r); return btn('build', nome(t, team), ok ? price(t) : 'exige ' + nome(r, team), 'ZXCVB'[i], t, !ok); }).join(''); }
     }
@@ -301,7 +365,7 @@ function ui() {
 function finish(win, st) { if (fp) leave(); $('end').hidden = false; const mi = net.missao; $('endt').textContent = mi >= 0 ? 'Missão concluída' : win ? 'Vitória' : 'Derrota'; if (mi >= 0 && win) { if (!feitas.includes(mi)) feitas.push(mi); try { localStorage.setItem('fv-missoes', JSON.stringify(feitas)); } catch (e) {} missionList(); } $('prox').hidden = !(mi >= 0 && mi < MISSOES.length - 1); $('ends').textContent = st ? `${st[team].k} inimigos destruídos, ${st[team].l} perdas` : ''; if (ONLINE) me(); }
 $('prox').onclick = () => play(net.missao + 1);
 $('again').onclick = $('quit').onclick = () => { if (fp) leave(); start(new LocalNet(1, true)); if (ONLINE) me(); };
-$('snd').onclick = () => { muted = !muted; $('snd').textContent = 'Som: ' + (muted ? 'desligado' : 'ligado'); $('snd').blur(); };
+$('snd').onclick = () => { muted = !muted; if (muted) calaVoz(); $('snd').textContent = 'Som: ' + (muted ? 'desligado' : 'ligado'); $('snd').blur(); };
 $('qual').onclick = () => { auto = 1; seen = 0; quality = (quality + 1) % 3; setQ(); $('qual').blur(); };
 function setQ() { $('qual').textContent = 'Gráfico: ' + ['leve', 'médio', 'alto'][quality]; sun.castShadow = quality > 0; for (const k in mats) mats[k].needsUpdate = true; land.mesh.material.needsUpdate = true; bloom.enabled = quality > 0; resize(); }
 $('lv').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; level = +b.dataset.l; for (const x of $('lv').children) x.setAttribute('aria-pressed', x === b); };
@@ -392,7 +456,7 @@ function frame(dt, now) {
   if (!fp) { lamp.intensity = 0; tpk = nvK = 0; tpv = false; } motor();
   for (const c of CR.values()) { c.rotation.y += dt * .8; c.position.y = .42 + Math.sin(now / 420 + c.n) * .07; }
   if (trans) { trans.t += dt; const k = clamp(trans.t / trans.d, 0, 1), s = k * k * (3 - 2 * k); cam.position.lerpVectors(trans.p, pos, s); cam.quaternion.copy(trans.q).slerp(q, s); cam.fov += (fov - cam.fov) * s; if (k >= 1) trans = null; } else { cam.position.copy(pos); cam.quaternion.copy(q); cam.fov = fov; }
-  cam.updateProjectionMatrix(); cam.updateMatrixWorld(); scene.fog.near = fp ? 30 : 90; scene.fog.far = fp ? 330 : 420; sky.position.copy(cam.position);
+  cam.updateProjectionMatrix(); cam.updateMatrixWorld(); posVoz(); cenario(dt, now); scene.fog.near = fp ? 30 : 90; scene.fog.far = fp ? 330 : 420; sky.position.copy(cam.position);
   const sx = fp ? fp.x : mode === 'menu' ? MENU[0] : C.x, sz = fp ? fp.z : mode === 'menu' ? MENU[1] : C.z, sr = fp ? 45 : mode === 'menu' ? 70 : Math.min(85, C.h * 1.25 + 8), sh = sun.shadow.camera;
   sun.position.copy(FVM.SUN).multiplyScalar(130).add(V(sx, 0, sz)); sun.target.position.set(sx, 0, sz); if (sh.right !== sr) { sh.left = sh.bottom = -sr; sh.right = sh.top = sr; sh.near = 5; sh.far = 290; sh.updateProjectionMatrix(); }
   fx = fx.filter(f => { f.t += dt; if (f.t >= f.life) { scene.remove(f.m); if (f.line) { const p = f.end; sparks(p.x, p.y, p.z, f.big ? 0 : 5, 7, f.pal); if (f.big) boom(p.x, p.y, p.z, .75, f.pal); else { fire.emit({ x: p.x, y: p.y, z: p.z, l: .12, a: .4, b: 1, c: f.pal[0], d: f.pal[1] }); if (p.y < .2) puff(p.x, .2, p.z, .5, DUST, .7, .5); } } return false; }

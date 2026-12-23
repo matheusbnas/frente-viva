@@ -239,6 +239,7 @@ class Sim {
     this.ev.push(D.melee ? ['b', u.id, u.t, x, y, z, x, y, z, hit ? 2 : 0] : ['s', u.id, u.t, u.x, oy - .3, u.z, x, y, z, hit ? 2 + crit : 0, w]);
     if (hit) { if (crit) u.crits = (u.crits || 0) + 1; this.hurt(hit, a.dmg * (crit ? 2 : 1), u); } if (a.splash) this.blast(x, hit ? hit.y : y, z, u, a.dmg, hit, a.splash);
   }
+  emObra(b) { return this.own(b.team, u => !u.D.b && !u.drive && u.order.k === 'build' && u.order.id === b.id).length > 0; }
   near(list, x, z) { let b = null, d = 1e9; for (const e of list) { const k = hyp(e.x - x, e.z - z); if (k < d) { d = k; b = e; } } return b; }
   own(team, f) { const r = []; for (const e of this.ents.values()) if (e.team === team && f(e)) r.push(e); return r; }
   supply(team) { let s = 0, c = 0; for (const e of this.ents.values()) if (e.team === team) { if (e.D.b) { if (e.built >= 1) c += e.D.cap; for (const q of e.q) s += DEF[q].sup * (DEF[q].n || 1); } else s += e.D.sup; } return [s, Math.min(c, 100)]; }
@@ -269,6 +270,11 @@ class Sim {
       case 'build': {
         const D = Object.hasOwn(DEF, c.t) && DEF[c.t], u = us.find(u => u.t === 'coletor');
         if (D && D.b && u && this.pay(team, D) && this.canPlace(c.t, x, z) && this.tech(team, c.t)) u.order = { k: 'build', t: c.t, x, z }; break;
+      }
+      case 'obra': { // retoma um prédio parado; um construtor por prédio, sem cobrar de novo
+        const b = mine(c.id); if (!b || !b.D.b || b.built >= 1 || this.emObra(b)) break;
+        const w = us.filter(u => u.t === 'coletor'), livres = w.filter(u => u.order.k !== 'build'), u = this.near(livres.length ? livres : w, b.x, b.z);
+        if (u) u.order = { k: 'build', t: b.t, x: b.x, z: b.z, id: b.id }; break;
       }
       case 'train': {
         const b = mine(c.id), D = Object.hasOwn(DEF, c.t) && DEF[c.t]; if (!b || !b.D.b || b.built < 1 || !D || !b.D.makes.includes(c.t) || b.q.length >= 5 || !this.pay(team, D)) break;
@@ -341,7 +347,7 @@ class Sim {
       }
     } else if (o.k === 'build') {
       const B = DEF[o.t];
-      if (o.id) { const b = this.ents.get(o.id); if (!b || b.built >= 1) { const n = this.nodeFor(u.x, u.z); u.order = n ? { k: 'gather', n: n.i } : { k: 'idle' }; return; } b.built = Math.min(1, b.built + dt / B.time); b.hp = Math.min(B.hp, b.hp + B.hp * .9 * dt / B.time); u.yaw = face(b.x - u.x, b.z - u.z); }
+      if (o.id) { const b = this.ents.get(o.id); if (!b || b.built >= 1) { const n = this.nodeFor(u.x, u.z); u.order = n ? { k: 'gather', n: n.i } : { k: 'idle' }; return; } if (hyp(b.x - u.x, b.z - u.z) > B.r + 3.5) { this.go(u, b.x, b.z, B.r, dt); u.aim = turn(u.aim, u.yaw, 5 * dt); return; } b.built = Math.min(1, b.built + dt / B.time); b.hp = Math.min(B.hp, b.hp + B.hp * .9 * dt / B.time); u.yaw = face(b.x - u.x, b.z - u.z); }
       else if (hyp(o.x - u.x, o.z - u.z) < B.r + 3) {
         if (!this.pay(u.team, B) || !this.canPlace(o.t, o.x, o.z)) { u.order = { k: 'idle' }; return; }
         this.pay(u.team, B, 1); o.id = this.add(o.t, u.team, o.x, o.z).id; this.regrid();
@@ -392,7 +398,7 @@ class Sim {
     for (const u of this.ents.values()) {
       const s = u.team === team || sees(u.x, u.z, u.r); if (s) { vis.add(u.id); if (u.D.b) this.seen[team].add(u.id); } else if (!(u.D.b && this.seen[team].has(u.id))) continue;
       const row = [u.id, TYPES.indexOf(u.t), u.team, R(u.x), R(u.y), R(u.z), R(u.yaw), R(u.aim), Math.ceil(u.hp), u.D.b ? R(u.built) : u.carry ? 1 + (u.cg || 0) : 0, u.moving || (u.drive && (u.drive.f || u.drive.s)) ? 1 : 0, R(u.pitch)];
-      if (u.team === team) row.push(u.D.b ? [u.q, R(u.prog)] : u.order.k, u.drive ? 1 : 0); e.push(row);
+      if (u.team === team) row.push(u.D.b ? [u.q, R(u.prog), u.built < 1 && this.emObra(u) ? 1 : 0] : u.order.k, u.drive ? 1 : 0); e.push(row);
     }
     const [s, c] = this.supply(team), me = this.drive[team];
     return { t: R(this.time), ore: this.ore[team], gas: this.gas[team], up: this.up[team], s, c, e, n: this.nodes.map(n => n.ore), me: me ? me.id : 0, cd: me ? R(me.cd) : 0, w: me && me.t === 'soldado' ? [me.arma, me.mun[me.arma], R(me.rl), me.res[me.arma] === Infinity ? -1 : me.res[me.arma]] : 0, cx: this.cx.filter(c => sees(c.x, c.z)).map(c => [c.id, c.k, R(c.x), R(c.z)]),m: this.missao ? this.missao.estado(this) : undefined, over: this.over, st: this.over ? this.stats : undefined, ev: this.ev.filter(v => vis.has(v[1]) || (v[0] === 'd' ? v[6] === team || sees(v[3], v[5]) : sees(v[6], v[8]))).map(v => v.map(x => typeof x === 'number' ? R(x) : x)) };
