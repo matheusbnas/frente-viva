@@ -3,17 +3,18 @@
    O cliente nunca decide dano, dinheiro ou visão: ele só envia comandos. */
 (function (root) {
 'use strict';
-const HALF = 80, CELL = 2, G = HALF * 2 / CELL;
+const HALF = 130, CELL = 2, G = HALF * 2 / CELL;
 
 // Tabela de balanceamento: mexa aqui para mudar o jogo.
 const DEF = {
   coletor: { nome: 'Coletor', hp: 50, r: .9, spd: 7, dmg: 4, cdt: 1, range: 3, vis: 20, cost: 50, time: 8, sup: 1, eye: 1.7 },
   soldado: { nome: 'Soldado', hp: 70, r: .7, spd: 7, dmg: 8, cdt: .45, range: 16, vis: 26, cost: 60, time: 8, sup: 1, eye: 1.75, army: 1, vs: { caca: 1.5, predio: .5 } },
   tanque: { nome: 'Tanque', hp: 280, r: 1.9, spd: 6, dmg: 46, cdt: 1.9, range: 23, vis: 28, cost: 130, gas: 40, time: 16, sup: 3, eye: 2.9, army: 1, splash: 3.5, noAir: 1, vs: { predio: 1.5 } },
+  moto: { nome: 'Moto', hp: 85, r: .9, spd: 12.5, dmg: 7, cdt: .3, range: 14, vis: 27, cost: 75, time: 11, sup: 2, eye: 1.45, army: 1, noAir: 1, vs: { cria: 1.5, soldado: 1.2, predio: .4 } },
   caca: { nome: 'Caça', hp: 150, r: 1.5, spd: 14, dmg: 11, cdt: .32, range: 18, vis: 34, cost: 150, gas: 60, time: 18, sup: 3, eye: .5, army: 1, air: 1, vs: { tanque: 1.6, predio: .7 } },
   central: { nome: 'Central', b: 1, hp: 1500, r: 5, vis: 30, cost: 350, time: 40, cap: 20, makes: ['coletor', 'arma', 'couraca'] },
   quartel: { nome: 'Quartel', b: 1, hp: 600, r: 3.6, vis: 22, cost: 150, time: 18, cap: 10, makes: ['soldado', 'cria'] },
-  fabrica: { nome: 'Fábrica', b: 1, hp: 750, r: 4.2, vis: 22, cost: 220, time: 24, cap: 10, makes: ['tanque'], req: 'quartel' },
+  fabrica: { nome: 'Fábrica', b: 1, hp: 750, r: 4.2, vis: 22, cost: 220, time: 24, cap: 10, makes: ['tanque', 'moto'], req: 'quartel' },
   hangar: { nome: 'Hangar', b: 1, hp: 650, r: 4.2, vis: 22, cost: 260, time: 26, cap: 10, makes: ['caca'], req: 'fabrica' },
   torre: { nome: 'Torre', b: 1, hp: 480, r: 1.9, vis: 28, cost: 100, time: 14, cap: 0, makes: [], req: 'quartel', dmg: 15, cdt: .7, range: 21, eye: 5, vs: { caca: 1.3 } },
   arma: { nome: 'Armas', up: 1, cost: 120, gas: 80, time: 30, sup: 0 },
@@ -33,20 +34,53 @@ const ARMAS = [
 // Caixas de suprimento: 0 = kit médico, 1 = munição
 const CAIXA = { vida: 0, mun: 1 };
 const TYPES = Object.keys(DEF);
-const BASE = [[-54, 54], [54, -54]];
+const BASE = [[-95, 95], [95, -95]];
 
 // Mapa com simetria central: o que vale para um lado vale para o outro.
-const mirror = a => a.flatMap(([x, z, r]) => [[x, z, r], [-x, -z, r]]);
-const ROCKS = mirror([[14, 14, 6], [23, 24, 7], [32, 33, 5], [57, 57, 6], [66, 67, 7], [75, 76, 6],
-  [-30, 16, 4], [-16, 38, 4.5], [-44, -14, 5], [-8, 64, 4], [-66, 22, 5], [-24, 58, 2.5], [-38, 34, 2]]);
-const ORES = mirror([...[-58, -35, -12, 12, 35, 58].map(a => {
-  const t = (135 + a) * Math.PI / 180; return [-54 + Math.cos(t) * 14, 54 + Math.sin(t) * 14, 1.3];
-}), [-70, -30, 1.3], [-73, -26, 1.3], [-73, -35, 1.3], [-69, -38, 1.3]]);
+const mirror = a => a.flatMap(([x, z, r, ...k]) => [[x, z, r, ...k], [-x, -z, r, ...k]]);
+const ROCKS = mirror([[-49.5, 26.4, 4], [-26.4, 62.7, 4.5], [-72.6, -23.1, 5], [-13.2, 105.6, 4], [-108.9, 36.3, 5], [-39.6, 95.7, 2.5], [-62.7, 56.1, 2],
+  [-122, 72, 6], [-62, 126, 5], [-84, 48, 4], [-20, 122, 5], [-128, -70, 6], [-45, 80, 3],
+  [-100, -12, 5], [-40, -74, 4], [-60, -92, 5], [-70, 12, 3.5], [-5, 40, 3], [-110, 122, 4], [-36, -116, 4], [-92, -54, 3], [-20, 30, 2.5]]);
+const anel = ([bx, bz]) => [-58, -35, -12, 12, 35, 58].map(a => { const t = (135 + a) * Math.PI / 180; return [bx + Math.cos(t) * 14, bz + Math.sin(t) * 14, 1.3]; });
+// Minério: o anel da base primeiro (o bot conta com essa ordem), depois duas expansões de cada lado.
+const ORES = mirror([...anel(BASE[0]), [-115, -50, 1.3], [-118, -46, 1.3], [-118, -55, 1.3], [-114, -58, 1.3], [-58, 112, 1.3], [-54, 115, 1.3], [-62, 116, 1.3], [-55, 108, 1.3]]);
 // Gás: segundo recurso, exigido por tanques, caças e melhorias. O quarto valor marca o tipo.
-const NODES = ORES.concat(mirror([[-64.7, 45, 1.6], [-45, 64.7, 1.6], [-63, -24, 1.6]]).map(n => [...n, 1])), GAS0 = ORES.length;
+const NODES = ORES.concat(mirror([[BASE[0][0] - 10.7, BASE[0][1] - 9, 1.6], [BASE[0][0] + 9, BASE[0][1] + 10.7, 1.6], [-108, -44, 1.6], [-66, 108, 1.6]]).map(n => [...n, 1])), GAS0 = ORES.length;
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const hyp = Math.hypot;
+
+// ───────── Terreno vivo: rio que enche, lagos e poças de lava ─────────
+// O rio corta o mapa na diagonal, entre as bases, com curvas simétricas. Quase sempre é raso e só atrasa quem atravessa.
+// A cada 200 s ele enche: 15 s de alarme, a água sobe e afoga quem ficar no leito. As duas pontes ficam sempre secas.
+const q2 = Math.SQRT1_2, RIO_PASSO = 4, RIO_S0 = -200, RIO_CALMO = 4, RIO_CHEIO = 11, RIO_CICLO = 200;
+const rioOff = s => 14 * Math.sin(s / 28);
+const RIO = []; for (let s = RIO_S0; s <= -RIO_S0; s += RIO_PASSO) RIO.push([(s - rioOff(s)) * q2, (s + rioOff(s)) * q2]);
+function rioPerto(x, z) { // [distância até o meio do leito, ponto mais próximo]
+  const i0 = Math.round(((x + z) * q2 - RIO_S0) / RIO_PASSO); let b = 1e9, bx = 0, bz = 0;
+  for (let i = Math.max(1, i0 - 9); i <= Math.min(RIO.length - 1, i0 + 10); i++) {
+    const [ax, az] = RIO[i - 1], dx = RIO[i][0] - ax, dz = RIO[i][1] - az, t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1), px = ax + dx * t, pz = az + dz * t, d = hyp(x - px, z - pz);
+    if (d < b) { b = d; bx = px; bz = pz; }
+  } return [b, bx, bz];
+}
+// Ponte: x, z no meio do rio; tx, tz seguem a correnteza; L é meio comprimento (de margem a margem), W meia largura.
+const PONTES = [70, -70].map(s => { const d = .5 * Math.cos(s / 28), l = hyp(1 - d, 1 + d); return { x: (s - rioOff(s)) * q2, z: (s + rioOff(s)) * q2, tx: (1 - d) / l, tz: (1 + d) / l, L: 14, W: 3 }; });
+const naPonte = (x, z) => PONTES.some(p => { const dx = x - p.x, dz = z - p.z; return Math.abs(dx * p.tx + dz * p.tz) < p.W && Math.abs(dz * p.tx - dx * p.tz) < p.L; });
+const naAgua = (x, z) => Math.abs(z - x) * q2 < 30 && rioPerto(x, z)[0] < RIO_CALMO && !naPonte(x, z);
+// Nível de 0 (raso) a 1 (cheia). Nas missões o rio fica calmo.
+const rioNivel = (t, calmo) => { if (calmo) return 0; const p = t % RIO_CICLO; return p < 150 ? 0 : p < 165 ? (p - 150) / 15 * .35 : p < 172 ? .35 + (p - 165) / 7 * .65 : p < 190 ? 1 : (RIO_CICLO - p) / 10; };
+const rioPerigo = (t, calmo) => { const p = t % RIO_CICLO; return !calmo && p >= 150 && p < 196; };
+const rioLargura = n => RIO_CALMO + (RIO_CHEIO - RIO_CALMO) * n;
+// Lagos bloqueiam quem anda no chão (o quarto valor avisa o caça que pode passar por cima). Lava queima; o Basalto aguenta mais.
+const LAGOS = mirror([[-118, 5, 10], [20, 100, 12]]).map(l => [...l, 1]), LAVA = mirror([[88, -5, 8], [30, -82, 6]]);
+// Grade de caminhos: o que é fixo (rochas, lagos, lava) e o leito inteiro, que só fecha durante a cheia.
+const marca = (g, x, z, r) => {
+  for (let j = Math.max(0, Math.floor((z - r + HALF) / CELL)); j <= Math.min(G - 1, Math.floor((z + r + HALF) / CELL)); j++)
+    for (let i = Math.max(0, Math.floor((x - r + HALF) / CELL)); i <= Math.min(G - 1, Math.floor((x + r + HALF) / CELL)); i++)
+      if (hyp((i + .5) * CELL - HALF - x, (j + .5) * CELL - HALF - z) < r) g[i + j * G] = 1;
+};
+const FIXO = new Uint8Array(G * G); for (const o of ROCKS.concat(LAGOS, LAVA)) marca(FIXO, o[0], o[1], o[2] + 1.1);
+const CHEIA = FIXO.slice(); for (let i = 0; i < G * G; i++) { const x = (i % G + .5) * CELL - HALF, z = ((i / G | 0) + .5) * CELL - HALF; if (rioPerto(x, z)[0] < RIO_CHEIO + 1 && !naPonte(x, z)) CHEIA[i] = 1; }
 const num = (v, lim = HALF) => Number.isFinite(v) ? clamp(v, -lim, lim) : 0;
 const turn = (a, b, m) => { let d = (b - a) % (2 * Math.PI); if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; return a + clamp(d, -m, m); };
 const fwd = y => [-Math.sin(y), -Math.cos(y)];
@@ -62,8 +96,13 @@ function collide(u, r, solids) {
 
 // Movimento em primeira pessoa. O cliente usa a mesma função para prever a própria posição.
 function driveStep(u, i, dt, solids) {
-  const D = DEF[u.t]; u.aim = i.yaw; u.pitch = i.pitch;
-  if (u.t === 'tanque') {
+  const D = DEF[u.t], px = u.x, pz = u.z; u.aim = i.yaw; u.pitch = i.pitch;
+  if (u.t === 'moto') { // a moto acelera e freia; o corpo segue o mouse, mais devagar quanto maior a velocidade
+    u.v = u.v || 0; const top = D.spd * (i.run ? 1.55 : 1.2);
+    u.v += (i.f > 0 ? (top - u.v) * 1.6 : i.f < 0 ? (-top * .3 - u.v) * 2.4 : -u.v * 1.1) * dt;
+    u.yaw = turn(u.yaw, i.yaw, (3.4 - Math.min(1.6, Math.abs(u.v) / top * 1.6)) * dt);
+    const [a, b] = fwd(u.yaw); u.x += a * u.v * dt; u.z += b * u.v * dt;
+  } else if (u.t === 'tanque') {
     u.yaw -= i.s * 1.5 * dt;
     const [a, b] = fwd(u.yaw), v = i.f * D.spd * (i.f < 0 ? .7 : 1.35) * dt; u.x += a * v; u.z += b * v;
   } else {
@@ -77,7 +116,9 @@ function driveStep(u, i, dt, solids) {
       if (u.y > 0 || u.vy > 0) { u.vy -= 19 * dt; u.y += u.vy * dt; if (u.y <= 0) { u.y = 0; u.vy = 0; } }
     }
   }
-  collide(u, D.r, D.air ? solids.filter(s => u.y < s[2] * 1.3 + .6) : solids); // o caça passa por cima do que for mais baixo
+  if (!D.air && naAgua(px, pz)) { u.x = px + (u.x - px) * .6; u.z = pz + (u.z - pz) * .6; } // água pela canela atrasa
+  const ox = u.x, oz = u.z; collide(u, D.r, D.air ? solids.filter(s => !s[3] && u.y < s[2] * 1.3 + .6) : solids); // o caça passa por cima do que for mais baixo e dos lagos
+  if (u.t === 'moto' && hyp(u.x - ox, u.z - oz) > .02) u.v *= .7; // batida perde velocidade
 }
 
 class Sim {
@@ -102,11 +143,11 @@ class Sim {
     this.ents.set(e.id, e); return e;
   }
   regrid() {
-    const s = this.solids = ROCKS.slice();
+    const s = this.solids = ROCKS.concat(LAGOS), n0 = s.length;
     for (const e of this.ents.values()) if (e.D.b) s.push([e.x, e.z, e.r]);
     for (const n of this.nodes) if (n.ore > 0) s.push([n.x, n.z, n.r]);
-    this.grid = new Uint8Array(G * G); this.fields = new Map();
-    for (let i = 0; i < G * G; i++) { const x = (i % G + .5) * CELL - HALF, z = ((i / G | 0) + .5) * CELL - HALF; for (const o of s) if (hyp(x - o[0], z - o[1]) < o[2] + 1.1) { this.grid[i] = 1; break; } }
+    this.grid = (this.perigo ? CHEIA : FIXO).slice(); this.fields = new Map();
+    for (let i = n0; i < s.length; i++) marca(this.grid, s[i][0], s[i][1], s[i][2] + 1.1);
   }
   cell(x, z) { return clamp((x + HALF) / CELL | 0, 0, G - 1) + clamp((z + HALF) / CELL | 0, 0, G - 1) * G; }
 
@@ -144,7 +185,7 @@ class Sim {
     }
     const d = hyp(dx, dz); if (d < .01) return;
     const y = face(dx, dz); u.yaw = turn(u.yaw, y, (u.t === 'tanque' ? 3 : 9) * dt);
-    const k = Math.min(d, D.spd * dt * (u.t === 'tanque' && Math.abs(turn(u.yaw, y, 9) - u.yaw) > .8 ? .25 : 1)) / d;
+    const k = Math.min(d, D.spd * (D.air || !naAgua(u.x, u.z) ? 1 : .6) * dt * (u.t === 'tanque' && Math.abs(turn(u.yaw, y, 9) - u.yaw) > .8 ? .25 : 1)) / d;
     u.x += dx * k; u.z += dz * k; u.moving = 1;
   }
   can(u, e) { return !(u.D.noAir && e.D.air); }
@@ -164,6 +205,8 @@ class Sim {
     if (e.hp <= 0 && !e.dead) { e.dead = 1; this.stats[by.team].k++; this.stats[e.team].l++; }
     else if (!e.D.b && !e.drive && e.order.k === 'idle' && e.D.army) e.order = { k: 'attack', id: by.id, soft: 1 };
   }
+  // Dano do terreno, sem autor: k = 1 afogado, 2 queimado na lava
+  ambiente(e, dmg, k) { e.hp -= dmg; e.hit = this.time; if (e.hp <= 0 && !e.dead) { e.dead = 1; e.morte = k; this.stats[e.team].l++; } }
   blast(x, y, z, u, dmg, skip, R = u.D.splash) {
     for (const e of this.ents.values()) if (e.team !== u.team && e !== skip && Math.abs(e.y - y) < 4) { const d = hyp(e.x - x, e.z - z) - e.r; if (d < R) this.hurt(e, dmg * (d < 1 ? .8 : .5), u); }
   }
@@ -187,7 +230,7 @@ class Sim {
     const cyl = (x, z, r) => { const ax = ox - x, az = oz - z, B = ax * dx + az * dz, q = B * B - A * (ax * ax + az * az - r * r); return q < 0 ? -1 : (-B - Math.sqrt(q)) / A; };
     for (const r of ROCKS) { const k = cyl(r[0], r[1], r[2] * .85); if (k > 0 && k < t && oy + dy * k < r[2] * 1.1) t = k; }
     for (const e of this.ents.values()) if (e.team !== u.team) {
-      const R = e.D.b ? e.r : Math.max(D.melee ? 1.3 : .8, e.r), k = cyl(e.x, e.z, R); if (k < 0 || k > t) continue; const y = oy + dy * k, top = { tanque: 3, bruto: 3.6, cria: 1.5, soldado: 2.25, alvo: 2.4 }[e.t] || 2.2;
+      const R = e.D.b ? e.r : Math.max(D.melee ? 1.3 : .8, e.r), k = cyl(e.x, e.z, R); if (k < 0 || k > t) continue; const y = oy + dy * k, top = { tanque: 3, bruto: 3.6, cria: 1.5, soldado: 2.25, alvo: 2.4, moto: 1.8 }[e.t] || 2.2;
       if (!(e.D.b && e.t !== 'alvo' ? y < e.r * 1.4 : e.D.air ? Math.abs(y - e.y) < 1.4 : y - e.y < top && y > e.y - .1)) continue; // e.y conta o soldado no ar
       t = k; hit = e; const lado = Math.abs((ox - e.x) * dz - (oz - e.z) * dx) / Math.sqrt(A), [fx, fz] = fwd(e.yaw), tras = (dx * fx + dz * fz) / Math.sqrt(A) > .5;
       crit = e.t === 'soldado' ? (oy + dy * (k + R) - e.y > 1.58 && lado < .42 ? 1 : 0) : (e.t === 'tanque' || e.t === 'bruto' || e.D.air) && tras ? 1 : 0;
@@ -201,6 +244,7 @@ class Sim {
   supply(team) { let s = 0, c = 0; for (const e of this.ents.values()) if (e.team === team) { if (e.D.b) { if (e.built >= 1) c += e.D.cap; for (const q of e.q) s += DEF[q].sup * (DEF[q].n || 1); } else s += e.D.sup; } return [s, Math.min(c, 100)]; }
   canPlace(t, x, z) {
     const r = DEF[t].r; if (Math.abs(x) > HALF - r - 2 || Math.abs(z) > HALF - r - 2) return false;
+    if (rioPerto(x, z)[0] < RIO_CHEIO + r + 2 || LAVA.some(l => hyp(l[0] - x, l[1] - z) < l[2] + r + 2)) return false;
     return this.solids.every(s => hyp(s[0] - x, s[1] - z) > s[2] + r + 2.5);
   }
 
@@ -214,7 +258,7 @@ class Sim {
       case 'move': case 'amove': {
         const n = us.length, sp = us.some(u => u.t === 'tanque') ? 4 : 2.4;
         us.forEach((u, i) => { // formação em espiral em volta do destino
-          const a = i * 2.4, r = n > 1 ? sp * .62 * Math.sqrt(i) : 0; let gx = clamp(x + Math.cos(a) * r, -77, 77), gz = clamp(z + Math.sin(a) * r, -77, 77);
+          const a = i * 2.4, r = n > 1 ? sp * .62 * Math.sqrt(i) : 0; let gx = clamp(x + Math.cos(a) * r, 3 - HALF, HALF - 3), gz = clamp(z + Math.sin(a) * r, 3 - HALF, HALF - 3);
           if (!u.D.air && this.grid[this.cell(gx, gz)]) { gx = x; gz = z; }
           u.order = { k: c.k, x: gx, z: gz };
         }); break;
@@ -243,7 +287,7 @@ class Sim {
   pay(t, D, k = 0) { const g = D.gas || 0; if (k >= 0 && (this.ore[t] < D.cost || this.gas[t] < g)) return false; this.ore[t] -= D.cost * k; this.gas[t] -= g * k; return true; }
   nodeFor(x, z, g = 0) { return this.near(this.nodes.filter(n => n.ore > 0 && n.g === g), x, z); }
   tech(team, t) { const q = DEF[t].req; return !q || this.own(team, e => e.t === q && e.built >= 1).length > 0; }
-  release(team) { const u = this.drive[team]; if (u) { u.drive = null; u.pitch = 0; u.order = { k: 'idle' }; if (!u.D.air) u.y = u.vy = 0; } this.drive[team] = null; }
+  release(team) { const u = this.drive[team]; if (u) { u.drive = null; u.pitch = 0; u.v = 0; u.order = { k: 'idle' }; if (!u.D.air) u.y = u.vy = 0; } this.drive[team] = null; }
   // Caixas de suprimento: caem de unidades destruídas enquanto alguém luta em primeira pessoa e ficam nos pontos das missões
   drop(k, x, z, vida = 40) { if (this.cx.length >= 30) this.cx.shift(); this.cx.push({ id: this.cid++, k, x: clamp(x, -HALF + 3, HALF - 3), z: clamp(z, -HALF + 3, HALF - 3), fim: this.time + vida }); }
   falta(u) { return u.t === 'soldado' && u.res.some((r, i) => r < ARMAS[i].res); }
@@ -264,6 +308,13 @@ class Sim {
     u.cd = Math.max(0, u.cd - dt); u.moving = 0; const D = u.D, o = u.order;
     if (u.drive) { driveStep(u, u.drive, dt, this.solids); if (u.rl > 0 && (u.rl -= dt) <= 0) { u.rl = 0; const n = Math.min(ARMAS[u.arma].pente - u.mun[u.arma], u.res[u.arma]); u.mun[u.arma] += n; u.res[u.arma] -= n; u.recargas = (u.recargas || 0) + 1; } if (u.drive.fire && u.cd <= 1e-6) this.trigger(u); return; }
     if (D.air) u.y += clamp(9 - u.y, -6 * dt, 6 * dt);
+    else if (this.perigo && o.k !== 'attack' && !(D.army && this.ents.get(u.tg)) && Math.abs(u.z - u.x) * q2 < 30) { // alarme de cheia: sai do leito; quem está trocando tiro fica e arrisca
+      const [d, px, pz] = rioPerto(u.x, u.z);
+      if (d < RIO_CHEIO + 1.5 && !naPonte(u.x, u.z)) {
+        let dx = u.x - px, dz = u.z - pz; const l = hyp(dx, dz); if (l < .05) { dx = u.team ? q2 : -q2; dz = -dx; } else { dx /= l; dz /= l; }
+        const k = Math.min(RIO_CHEIO + 2.5 - d, D.spd * 1.15 * dt * (naAgua(u.x, u.z) ? .6 : 1)); u.x += dx * k; u.z += dz * k; u.yaw = turn(u.yaw, face(dx, dz), 9 * dt); u.aim = turn(u.aim, u.yaw, 5 * dt); u.moving = 1; return;
+      }
+    }
     let tgt = null;
     if (o.k === 'attack') { tgt = this.ents.get(o.id); if (!tgt) { u.order = o.back || { k: 'idle' }; return; } if (o.soft && (!this.can(u, tgt) || hyp(tgt.x - u.x, tgt.z - u.z) > 45)) { u.order = { k: 'idle' }; return; } }
     else if (D.army && (o.k === 'idle' || o.k === 'amove')) {
@@ -300,6 +351,7 @@ class Sim {
   }
   step(dt) {
     if (this.over) return; this.time += dt; this.tick++;
+    const calmo = !!this.missao, perigo = rioPerigo(this.time, calmo); if (perigo !== !!this.perigo) { this.perigo = perigo; this.regrid(); } // na cheia o leito sai da rota
     for (const b of this.bots) b.think(this, dt);
     for (const e of [...this.ents.values()]) {
       if (e.dead) continue; if (!e.D.b) { this.unit(e, dt); continue; }
@@ -320,10 +372,15 @@ class Sim {
         const dx = a.x - b.x, dz = a.z - b.z, m = a.r + b.r + .25; if (Math.abs(dx) > m || Math.abs(dz) > m) continue; const d = hyp(dx, dz) || .01; if (d >= m) continue;
         const p = (m - d) / d * .5, wa = b.r / (a.r + b.r) * (a.drive ? .2 : 1), wb = a.r / (a.r + b.r) * (b.drive ? .2 : 1); a.x += dx * p * wa; a.z += dz * p * wa; b.x -= dx * p * wb; b.z -= dz * p * wb; } }
     for (const u of us) if (!u.drive) collide(u, u.r, u.D.air ? [] : this.solids);
+    const nv = rioNivel(this.time, calmo), larg = rioLargura(nv);
+    for (const u of us) if (!u.D.air && !u.dead && u.y < .5) {
+      for (const l of LAVA) if (hyp(u.x - l[0], u.z - l[1]) < l[2] - .4) { this.ambiente(u, (u.team ? 8 : 22) * dt, 2); break; }
+      if (nv >= .6 && Math.abs(u.z - u.x) * q2 < 30 && rioPerto(u.x, u.z)[0] < larg && !naPonte(u.x, u.z)) this.ambiente(u, (40 + u.D.hp * .1) * dt, 1);
+    }
     this.supplies();
     let re = 0; const luta = this.drive[0] || this.drive[1];
     for (const e of this.ents.values()) if (e.dead) {
-      this.ents.delete(e.id); this.ev.push(['d', e.id, e.t, e.x, e.y, e.z, e.team]); if (e.D.b) re = 1; if (this.drive[e.team] === e) this.drive[e.team] = null;
+      this.ents.delete(e.id); this.ev.push(['d', e.id, e.t, e.x, e.y, e.z, e.team, e.morte || 0]); if (e.D.b) re = 1; if (this.drive[e.team] === e) this.drive[e.team] = null;
       if (luta && !e.drive && e.t !== 'alvo') { const p = (e.D.b ? 1 : e.D.army ? (this.missao ? .3 : .12) : 0) * (e.t === 'cria' ? .5 : 1); if (Math.random() < p) this.drop(Math.random() < .6 ? CAIXA.mun : CAIXA.vida, e.x, e.z); }
     }
     if (re) this.regrid();
@@ -359,7 +416,7 @@ class Bot {
       if (S.canPlace(want, x, z)) { S.cmd(T, { k: 'build', t: want, ids: [w[0].id], x, z }); break; }
     }
     const save = want && !busy && S.time > 40 && S.tech(T, want) && w.length >= 7 ? DEF[want].cost * .6 : 0;
-    for (const t of ['hangar', 'fabrica', 'quartel']) for (const b of own(t)) { const m = t === 'quartel' && Math.random() < .4 ? 'cria' : b.D.makes[0]; if (b.q.length < 2 && S.ore[T] - save >= DEF[m].cost) S.cmd(T, { k: 'train', id: b.id, t: m }); }
+    for (const t of ['hangar', 'fabrica', 'quartel']) for (const b of own(t)) { const m = t === 'quartel' && Math.random() < .4 ? 'cria' : t === 'fabrica' && Math.random() < .45 ? 'moto' : b.D.makes[0]; if (b.q.length < 2 && S.ore[T] - save >= DEF[m].cost) S.cmd(T, { k: 'train', id: b.id, t: m }); }
     const army = S.own(T, e => e.D.army && !e.drive), idle = army.filter(u => u.order.k === 'idle').map(u => u.id);
     const inv = S.own(1 - T, e => hyp(e.x - bx, e.z - bz) < 32)[0], goal = S.own(1 - T, e => e.t === 'central')[0];
     if (inv && idle.length) S.cmd(T, { k: 'amove', ids: idle, x: inv.x, z: inv.z });
@@ -387,16 +444,16 @@ const MISSOES = [
     { txt: 'Blindados inimigos. A traseira sofre o dobro do dano.', on: (S, M) => M.cria('tanque', [[22, -24], [30, -30], [26, -40]]), limpa: 1 },
     { txt: 'Destrua o Arco e encerre a produção deles.', on: (S, M) => { M.cria('quartel', [[44, -44]]); S.regrid(); M.cria('soldado', [[38, -38], [42, -36], [36, -42], [46, -36]]); }, limpa: 1 } ] },
   { nome: 'Linha de suprimento', hora: 'tarde', resumo: 'Comando. Monte a base e junte as duas formas de jogar.', t: null, base: 1, passos: [
-    { txt: 'Selecione um Coletor e clique com o direito na fumarola verde para colher gás.', m: [-64.7, 45], ok: S => S.own(0, u => u.t === 'coletor' && u.order.k === 'gather' && S.nodes[u.order.n]?.g).length > 0 },
-    { txt: 'Com um Coletor selecionado, construa uma Torre na entrada da base.', m: [-31, 45], ok: S => S.own(0, e => e.t === 'torre').length > 0 },
-    { txt: 'Clique no Quartel e treine três Soldados.', m: [-37, 57], on: (S, M) => { M.n0 = S.own(0, e => e.t === 'soldado').length; }, ok: (S, M) => S.own(0, e => e.t === 'soldado').length >= M.n0 + 3 },
-    { txt: 'Ataque chegando. Selecione uma unidade e aperte E para lutar de dentro dela.', m: [-31, 45], on: (S, M) => M.ondas([['cria', 8], ['cria', 10], ['soldado', 4]], [[-4, 10], [-20, -6]], 12), limpa: 1 },
-    { txt: 'Contra-ataque: destrua a Cratera inimiga.', m: [54, -54], on: (S, M) => { S.ore[0] += 500; S.gas[0] += 200; M.cria('central', [[54, -54]]); M.cria('torre', [[42, -46]]); M.cria('soldado', [[46, -44], [44, -50], [50, -42]]); S.regrid(); }, limpa: 1 } ] }
+    { txt: 'Selecione um Coletor e clique com o direito na fumarola verde para colher gás.', m: [BASE[0][0] - 10.7, BASE[0][1] - 9], ok: S => S.own(0, u => u.t === 'coletor' && u.order.k === 'gather' && S.nodes[u.order.n]?.g).length > 0 },
+    { txt: 'Com um Coletor selecionado, construa uma Torre na entrada da base.', m: [BASE[0][0] + 23, BASE[0][1] - 9], ok: S => S.own(0, e => e.t === 'torre').length > 0 },
+    { txt: 'Clique no Quartel e treine três Soldados.', m: [BASE[0][0] + 17, BASE[0][1] + 3], on: (S, M) => { M.n0 = S.own(0, e => e.t === 'soldado').length; }, ok: (S, M) => S.own(0, e => e.t === 'soldado').length >= M.n0 + 3 },
+    { txt: 'Ataque chegando. Selecione uma unidade e aperte E para lutar de dentro dela.', m: [BASE[0][0] + 23, BASE[0][1] - 9], on: (S, M) => M.ondas([['cria', 8], ['cria', 10], ['soldado', 4]], [[BASE[0][0] + 45, BASE[0][1] - 47], [BASE[0][0] + 29, BASE[0][1] - 61]], 12), limpa: 1 },
+    { txt: 'Contra-ataque: destrua a Cratera inimiga.', m: BASE[1], on: (S, M) => { const [x, z] = BASE[1]; S.ore[0] += 500; S.gas[0] += 200; M.cria('central', [[x, z]]); M.cria('torre', [[x - 12, z + 8]]); M.cria('soldado', [[x - 8, z + 10], [x - 10, z + 4], [x - 4, z + 12]]); S.regrid(); }, limpa: 1 } ] }
 ];
 class Missao {
   constructor(S, i) {
     this.def = MISSOES[i]; this.i = i; this.n = -1; this.alvos = []; this.fila = []; this.volta = 0; this.mortes = 0; this.h = null; S.livre = 1; S.missao = this; S.bots = [this]; this.S = S;
-    if (this.def.base) { S.ore = [300, 0]; S.gas = [60, 0]; S.add('central', 0, -54, 54, 1); S.add('quartel', 0, -37, 57, 1); for (let k = 0; k < 6; k++) S.add('coletor', 0, -47, 50 + k * 2).order = { k: 'gather', n: (k % 6) * 2 }; for (let k = 0; k < 3; k++) S.add('soldado', 0, -42 + k * 2, 44); S.add('tanque', 0, -48, 41); }
+    if (this.def.base) { const [x, z] = BASE[0]; S.ore = [300, 0]; S.gas = [60, 0]; S.add('central', 0, x, z, 1); S.add('quartel', 0, x + 17, z + 3, 1); for (let k = 0; k < 6; k++) S.add('coletor', 0, x + 7, z - 4 + k * 2).order = { k: 'gather', n: (k % 6) * 2 }; for (let k = 0; k < 3; k++) S.add('soldado', 0, x + 12 + k * 2, z - 10); S.add('tanque', 0, x + 6, z - 13); }
     else { this.pos = this.def.ini; this.h = S.add(this.def.t, 0, ...this.pos); }
     S.regrid(); this.avanca(S);
   }
@@ -415,6 +472,7 @@ class Missao {
   }
   estado() { const p = this.p; return { i: this.i, n: this.n, de: this.def.passos.length, txt: p ? p.txt : '', m: p && p.m, h: this.h ? this.h.id : 0, so: this.def.t ? 1 : 0, falta: p && p.limpa ? this.alvos.filter(e => !e.dead).length + this.fila.reduce((a, f) => a + f.n, 0) : 0, total: this.total, vivos: this.alvos.filter(e => !e.dead).slice(0, 30).map(e => [Math.round(e.x), Math.round(e.z)]), mortes: this.mortes }; }
 }
-const api = { Sim, Bot, Missao, MISSOES, ARMAS, CAIXA, DEF, TYPES, ROCKS, NODES, BASE, HALF, GAS0, driveStep, clamp, fwd };
+const api = { Sim, Bot, Missao, MISSOES, ARMAS, CAIXA, DEF, TYPES, ROCKS, NODES, BASE, HALF, GAS0, driveStep, clamp, fwd,
+  RIO, PONTES, LAGOS, LAVA, RIO_CALMO, RIO_CHEIO, RIO_CICLO, rioOff, rioPerto, naPonte, naAgua, rioNivel, rioPerigo, rioLargura };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FV = api;
 })(globalThis);

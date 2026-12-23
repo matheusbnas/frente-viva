@@ -46,9 +46,10 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
 #endif`;
 
 // ── Materiais ──
-const U = { uT: { value: 0 }, tN: { value: noiseT }, tP: { value: panelT }, tS: { value: null }, tM: { value: photo('metal') }, aC: { value: photo('areia_c') }, aN: { value: photo('areia_n') }, dC: { value: photo('terra_c') }, dN: { value: photo('terra_n') }, rC: { value: photo('rocha_c') }, rN: { value: photo('rocha_n') }, fC: { value: photo('piso_c') }, fN: { value: photo('piso_n') } };
+const U = { uT: { value: 0 }, tN: { value: noiseT }, tP: { value: panelT }, tS: { value: null }, tW: { value: null }, tM: { value: photo('metal') }, aC: { value: photo('areia_c') }, aN: { value: photo('areia_n') }, dC: { value: photo('terra_c') }, dN: { value: photo('terra_n') }, rC: { value: photo('rocha_c') }, rN: { value: photo('rocha_n') }, fC: { value: photo('piso_c') }, fN: { value: photo('piso_n') } };
 const BUMP = `vec3 fvB(vec3 n,float h,float k){vec3 p=-vViewPosition;vec3 dx=dFdx(p),dy=dFdy(p);vec3 a=cross(dy,n),b=cross(n,dx);float d=dot(dx,a);d*=gl_FrontFacing?1.:-1.;vec3 g=sign(d)*(dFdx(h)*a+dFdy(h)*b)*k;return normalize(abs(d)*n-g);}
 vec3 fvT(sampler2D t,vec3 p,vec3 n){vec3 w=pow(abs(n),vec3(5.));w/=w.x+w.y+w.z;return texture2D(t,p.zy).rgb*w.x+texture2D(t,p.xz).rgb*w.y+texture2D(t,p.xy).rgb*w.z;}`;
+// O contorno (fvRim) pinta a borda das unidades com a cor da facção para destacar a silhueta vista de cima
 function makeMat(kind) { // 'metal', 'pedra' (Basalto) e 'rocha' (cenário)
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 1 }), metal = kind === 'metal', rocha = kind === 'rocha', S = rocha ? '.11' : '.42';
   m.customProgramCacheKey = () => 'fv' + kind;
@@ -72,6 +73,7 @@ void main() {`)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse*=ao;reflectedLight.indirectSpecular*=ao*ao;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance+=diffuseColor.rgb*vMat.z*(.92+.08*sin(uT*3.+vOP.y*2.));
+        ${kind !== 'rocha' ? `float fvRim=pow(1.-clamp(dot(normalize(vViewPosition),normal),0.,1.),3.);totalEmissiveRadiance+=${kind === 'metal' ? 'vec3(.10,.42,.40)' : 'vec3(.60,.17,.03)'}*fvRim*(.3+.7*ao)*smoothstep(6.,38.,length(vViewPosition));` : ''}
         ${kind === 'pedra' ? 'float vein=(1.-smoothstep(.0,.05,nz.b))*smoothstep(.45,.62,nz.r)*(1.-lit);totalEmissiveRadiance+=vec3(1.9,.30,.03)*vein*(.7+.3*sin(uT*2.+vOP.x*3.+vOP.y*2.));' : ''}`);
   }; return m;
 }
@@ -139,6 +141,13 @@ const COL = {
   tanque: [[P.b(2.1, .7, 3.9, .16, .82, .88), 'T', 0, 1.1, 0], [P.b(1.9, .34, 1.1, .08, .8, .5), 'HU', 0, 1.25, -1.65, .28], [P.b(1.5, .24, 1.2, .05), 'DK', 0, 1.5, 1.2], ...[0, 1, 2, 3].map(i => [P.b(1.2, .06, .08, .01), i % 2 ? 'TG' : 'MT', 0, 1.64, .85 + i * .24]),
     ...mx([-1.25, 1.25].flatMap(z => [[P.b(.72, .78, 1.75, .2, .95, .72), 'RB', 1.3, .46, z], ...[-.6, -.2, .2, .6].map(q => [P.b(.78, .07, .16, .01), 'MT', 1.3, .86 - Math.abs(q) * .18, z + q]), [P.b(.18, .5, 1.5, .05, 1, .7), 'HU', 1.72, .72, z], [P.c(.22, .22, .1, 10), 'MT', 1.72, .38, z - .4, 0, 0, X], [P.c(.22, .22, .1, 10), 'MT', 1.72, .38, z + .4, 0, 0, X]])), ...mx([[P.b(.2, .14, .12, .02), 'WL', .7, 1.18, -2.1], [P.b(.22, .12, .06, .02), 'RD', .75, 1.1, 1.97], [P.b(.4, .3, .7, .05), 'DK', .95, 1.55, .1]])],
   tanque2: [[P.c(.95, 1.05, .16, 20), 'DK', 0, 1.56, 0], [P.b(1.6, .56, 2, .16, .7, .72), 'T', 0, 1.92, .1], [P.b(1.2, .4, .8, .1, .8, .7), 'HU', 0, 1.9, -.95], [P.b(.7, .14, .9, .04), 'DK', 0, 2.24, .35], ...mx([[P.b(.11, .26, 3, .03), 'MT', .15, 1.95, -2.6], [P.b(.3, .34, .5, .06), 'T2', .98, 1.92, .25]]), [P.b(.07, .1, 2.8, .02), 'TG', 0, 1.95, -2.5], ...[-1.7, -2.6, -3.5].map(z => [P.b(.52, .42, .22, .05), 'DK', 0, 1.95, z]), [P.c(.2, .24, .2, 12), 'GL', -.38, 2.3, -.1], [P.c(.02, .03, 1.5, 5), 'MT', .6, 2.8, .8], [P.s(.05, 1), 'RD', .6, 3.55, .8]],
+  // Moto blindada com piloto; as rodas giram à parte (moto_roda)
+  moto: [[P.b(.34, .3, 1.45, .08, .8, .9), 'T', 0, .7, 0], [P.b(.3, .3, .55, .06), 'DK', 0, .52, -.05], ...mx([[P.c(.06, .06, .26, 10), 'MT', .17, .55, -.12, 0, 0, X], [P.c(.05, .065, .75, 10), 'MT', .19, .62, .6, X], [P.c(.055, .055, .04, 10), 'RD', .19, .62, .98, X]]),
+    [P.b(.5, .3, .72, .1, .72, .78), 'HU', 0, .97, -.42, -.12], [P.b(.44, .2, .05, .02), 'GL', 0, 1.2, -.78, -.55], [P.b(.22, .09, .06, .02), 'WL', 0, .95, -.83], ...mx([[P.b(.05, .62, .06, .015), 'MT', .19, .66, -.9, .32], [P.b(.05, .07, .72, .015), 'DK', .17, .46, .5, -.08], [P.b(.012, .05, .62, .004), 'TG', .2, .8, -.15]]),
+    [P.b(.28, .1, .58, .04), 'RB', 0, .95, .22], [P.b(.32, .07, .62, .03), 'T2', 0, .92, .74, -.25], [P.b(.18, .06, .04, .01), 'RD', 0, .98, 1.04], ...mx([[P.b(.08, .09, .46, .02), 'PL', .31, .8, -.62], [P.c(.024, .024, .42, 8), 'MT', .31, .81, -1.05, X], [P.c(.032, .032, .04, 8), 'TG', .31, .81, -1.27, X]]),
+    [P.b(.34, .4, .24, .06, .86), 'T', 0, 1.3, .1, -.45], [P.b(.3, .3, .14, .04), 'T2', 0, 1.33, .25, -.45], [P.c(.06, .07, .08, 10), 'GV', 0, 1.53, -.04], [P.s(.135, 3), 'T', 0, 1.64, -.1, 0, 0, 0, 1.05], [P.b(.2, .07, .07, .025), 'GL', 0, 1.64, -.23],
+    ...mx([[P.p(.05, .055, .42), 'FB', .22, 1.3, -.22, 1.05, 0, -.12], [P.p(.042, .045, .14), 'GV', .27, 1.13, -.58, .9], [P.p(.075, .08, .42), 'FB', .16, 1, -.05, 1.25], [P.p(.06, .065, .4), 'FB', .19, .77, -.24, -.25], [P.b(.11, .1, .22, .04), 'GV', .2, .58, -.3]])],
+  moto_roda: [[P.t(.33, .1, 22), 'RB', 0, 0, 0, 0, X], [P.c(.25, .25, .12, 18), 'MT', 0, 0, 0, 0, 0, X], [P.c(.09, .09, .16, 10), 'TG', 0, 0, 0, 0, 0, X], ...ringOf(5, a => [[P.b(.03, .4, .05, .01), 'DK', 0, 0, 0, a]])],
   caca: [[P.b(.8, .46, 3.2, .16, .6, .8), 'T', 0, 0, .1], [P.k(.36, 1.5, 8), 'HU', 0, -.02, -2.2, -X], [P.s(.34, 2), 'GL', 0, .24, -.75, 0, 0, 0, 1], [P.b(.2, .1, 1.1, .03), 'DK', 0, .32, .3], ...mx([[P.w(1.7, .7, 2, -.75), 'T', .35, .06, .55], [P.w(.5, .3, 1.5, -.5, .05), 'HU', .5, .12, .2], [P.b(.09, .07, .62, .02), 'TG', 2.36, 0, -.18], [P.b(.5, .46, 1.7, .12, .85, .9), 'HU', .62, -.02, 1.15], [P.c(.2, .24, .3, 14), 'DK', .62, 0, 2.1, X], [P.c(.17, .17, .06, 14), 'TG', .62, 0, 2.24, X], [P.w(.8, .4, .8, .45, .06), 'T2', .7, .2, 1.5, 0, 0, 1.1], [P.c(.07, .07, 1.5, 8), 'MT', 1.25, -.16, -.2, X], [P.b(.2, .2, .5, .04), 'DK', 1.25, -.12, .4]])],
   central: [[P.c(5, 5.5, .7, 8), 'DK', 0, .35, 0], [P.c(4, 4.7, 1.9, 8), 'HU', 0, 1.6, 0], [P.c(4.15, 4.15, .4, 8), 'T', 0, 2.7, 0], [P.c(2.5, 3.5, 1.5, 8), 'HU', 0, 3.6, 0], [P.c(2.6, 2.6, .3, 8), 'DK', 0, 4.45, 0], [P.c(1.5, 2.1, 1.5, 8), 'T', 0, 5.3, 0], [P.c(1.75, 1.75, .35, 16), 'GL', 0, 5.9, 0], [P.c(1.3, 1.7, .3, 8), 'HU', 0, 6.2, 0],
     ...ringOf(8, (a, i) => { a += PI / 8; const s = Math.sin(a), c = Math.cos(a); return [[P.b(1.1, .24, .1, .02), i % 3 ? 'WL' : 'TG', s * 4.18, 1.9, c * 4.18, -.22, a], [P.b(.5, 2.4, .9, .12, .7, .5), 'T2', Math.sin(a + PI / 8) * 4.75, 1.5, Math.cos(a + PI / 8) * 4.75, 0, a + PI / 8], [P.b(.7, .16, .1, .02), 'WL', s * 2.98, 3.7, c * 2.98, -.6, a]]; }), ...[0, 1, 2].flatMap(i => { const a = i * 2.1 + .5; return [[P.c(.42, .42, 2.1, 14), 'MT', Math.sin(a) * 3.1, 3.9, Math.cos(a) * 3.1], [P.s(.42, 2), 'HU', Math.sin(a) * 3.1, 4.95, Math.cos(a) * 3.1], [P.t(.44, .04), 'YL', Math.sin(a) * 3.1, 3.7, Math.cos(a) * 3.1, X]]; }), [P.b(2.6, 1.7, .7, .1), 'DK', 0, 1.2, -4.5], [P.b(2, 1.3, .1, .02), 'WL', 0, 1.1, -4.86], ...mx([[P.b(.3, 2, 1.1, .06), 'YL', 1.5, 1.2, -4.7]])],
@@ -160,6 +169,10 @@ const BAS = {
   soldado: [[P.s(.2, 2), 'LH', 0, 1.2, 0], [P.r(.75, .5, .42), 'BS', 0, 1.5, .08], [P.r(.5, .55, .3), 'BD', 0, 1.15, .2], [P.r(.34, .4, .36), 'BS', 0, 1.92, -.02], [P.b(.26, .05, .04, .01), 'LH', 0, 1.9, -.19], [P.k(.1, .5, 4), 'BR', 0, 2.25, .08, .3], ...mx([[P.r(.32, .5, .36), 'BR', .52, 1.58, 0, 0, 0, -.3], [P.r(.2, .62, .22), 'BD', .34, .62, .02, 0, 0, .08], [P.k(.12, .5, 5), 'BS', .32, .22, 0, PI], [P.r(.18, .5, .2), 'BS', .5, 1.15, -.15, .6]]), [P.r(.16, .2, 1.1), 'BD', .34, 1.15, -.7], [P.k(.07, .7, 5), 'LV', .34, 1.17, -1.35, -X]],
   tanque: [[P.s(.85, 2), 'LV', 0, 1, 0], [P.r(2.9, .7, 4), 'BS', 0, 1.45, 0], [P.r(1.9, .4, 3), 'BD', 0, .55, 0], ...mx([[P.r(.7, 1, 1.7), 'BD', 1.45, .75, -1.25, 0, 0, -.15], [P.r(.7, 1, 1.7), 'BD', 1.45, .75, 1.25, 0, 0, -.15], [P.r(.5, .4, 1.3), 'BR', 1.2, 1.75, .6, 0, .1, .3], [P.b(.06, .1, 1.1, .02), 'LH', 1.3, 1.22, 0]]), [P.r(1.6, .7, .6), 'BR', 0, 1.2, -2, .4]],
   tanque2: [[P.s(.5, 2), 'LV', 0, 1.95, 0], [P.r(1.7, .55, 1.8), 'BS', 0, 2.3, .25], ...mx([[P.r(.34, .6, 2.6), 'BD', .32, 2.05, -1.9], [P.k(.2, .9, 5), 'BR', .75, 2.6, .7, .7, 0, -.3]]), [P.c(.09, .16, 2.9, 8), 'LH', 0, 2.05, -1.9, X]],
+  // Rastro: monociclo, um anel de lajes em torno de um aro de lava, com o piloto de pedra no meio
+  moto: [[P.s(.24, 2), 'LV', 0, .95, 0], [P.r(.46, .4, .7), 'BS', 0, .92, .05], [P.r(.36, .22, .5), 'BD', 0, .66, .08], [P.r(.34, .4, .3), 'BS', 0, 1.3, .08, -.3], [P.r(.24, .24, .26), 'BD', 0, 1.55, -.05], [P.b(.18, .04, .04, .01), 'LH', 0, 1.55, -.19],
+    ...mx([[P.r(.18, .4, .2), 'BR', .3, 1.2, -.2, .9], [P.r(.16, .16, .7), 'BD', .42, .95, -.55], [P.k(.06, .5, 5), 'LV', .42, .96, -1.05, -X], [P.k(.05, .3, 5), 'BR', .3, 1.45, .1, .4, 0, -.4]])],
+  moto_roda: [[P.t(.86, .07, 30), 'LV', 0, 0, 0, 0, X], ...ringOf(10, (a, i) => [[P.r(.42, .3, .26), i % 2 ? 'BS' : 'BD', 0, Math.sin(a) * .86, Math.cos(a) * .86, X - a]])],
   caca: [[P.s(.38, 2), 'LV', 0, 0, .5], [P.r(.8, .5, 2.6), 'BS', 0, .22, -.3], [P.k(.3, 1.5, 5), 'BD', 0, .12, -2.1, -X], ...mx([[P.w(1.5, .2, 2.3, .95, .16), 'BD', .45, .18, -.2, 0, 0, -.18], [P.r(.4, .3, 1.5), 'BR', .7, .26, .5, 0, -.35], [P.k(.12, 1.2, 4), 'BS', 2.4, -.25, .55, -X], [P.b(.05, .05, 1.2, .01), 'LH', 1.3, .03, .45, 0, -.45], [P.c(.1, .16, .2, 8), 'LH', .42, .05, 1.35, X]])],
   central: [[P.r(11, 1.4, 11, .12), 'BD', 0, .3, 0], [P.c(2.4, 2.9, .6, 12), 'LV', 0, 1, 0], [P.t(2.7, .4, 16), 'BS', 0, 1.15, 0, X], ...ringOf(7, (a, i) => [[P.r(1.9, 5 + (i % 3) * 1.1, 1.3), i % 2 ? 'BS' : 'BD', Math.sin(a) * 4, 2.7, Math.cos(a) * 4, -.32, a + PI], [P.b(.12, 2, .1, .03), 'LH', Math.sin(a) * 3.42, 2.4, Math.cos(a) * 3.42, .32, a], [P.r(1, 1.4, .8), 'BR', Math.sin(a + .45) * 4.9, .9, Math.cos(a + .45) * 4.9, .2, a]])],
   central_gira: [[P.r(1.8, 3.4, 1.6), 'BS', 0, 6.1, 0], [P.s(.6, 2), 'LH', 0, 4, 0], ...ringOf(4, a => [[P.r(.5, 1.2, .4), 'BR', Math.sin(a) * 1.8, 5.2, Math.cos(a) * 1.8, .3, a]])],
@@ -196,6 +209,8 @@ const ARM = [
 const VMC = {
   tanque: [...mx([[P.b(.09, .2, 3, .03), 'MT', .13, -.78, -2.6]]), [P.b(.05, .08, 2.8, .02), 'TG', 0, -.78, -2.5], ...[-1.7, -2.6, -3.6].map(z => [P.b(.44, .34, .2, .05), 'DK', 0, -.78, z]), [P.b(1.7, .3, 1, .1, .8, .6), 'T', 0, -1, -1.1], ...mx([[P.b(.3, .16, .3, .04), 'DK', .55, -.8, -1], [P.b(.05, .05, .02, .01), 'TG', .55, -.78, -.84]])],
   caca: [[P.b(1.7, .26, .5, .06, .8, .6), 'DK', 0, -.62, -.8], ...mx([[P.b(.34, .16, .03, .02), 'GL', .32, -.5, -.68, -.5], [P.b(.26, .02, .02, .005), 'TG', .32, -.475, -.655, -.5], [P.b(.18, .02, .02, .005), 'WL', .28, -.52, -.63, -.5], [P.b(.05, 1.5, .07, .015), 'T2', .86, .1, -1, .35, 0, .42]]), [P.b(.6, .2, 1.4, .06, .5, .6), 'T', 0, -.72, -1.6]],
+  moto: [[P.b(.86, .04, .045, .012), 'DK', 0, -.52, -.62], ...mx([[P.c(.032, .032, .15, 8), 'RB', .45, -.52, -.62, 0, 0, X], [P.b(.06, .07, .6, .02), 'PL', .34, -.56, -1.15], [P.c(.022, .022, .45, 8), 'MT', .34, -.55, -1.6, X], [P.c(.03, .03, .03, 8), 'TG', .34, -.55, -1.83, X], [P.b(.02, .02, .3, .005), 'TG', .27, -.54, -1.1]]),
+    [P.b(.34, .12, .2, .03), 'T', 0, -.6, -.78, -.3], [P.b(.24, .07, .02, .01), 'GL', 0, -.55, -.69, -.6], [P.b(.18, .012, .012, .004), 'TG', 0, -.535, -.685, -.6], [P.b(.34, .1, .02, .01), 'GL', 0, -.52, -1.02, -.7], [P.b(.56, .2, .5, .08, .75, .8), 'HU', 0, -.82, -1.15]],
   coletor: [[P.b(1.3, .2, .6, .06), 'T', 0, -.66, -.8], [P.c(.2, .2, .6, 14), 'CU', 0, -.62, -1.6, 0, 0, X], ...mx([[P.b(.08, .08, .9, .02), 'MT', .34, -.6, -1.2]])]
 };
 // Versões do Basalto: pedra, lasca e brasa nas mesmas funções
@@ -209,6 +224,7 @@ const ARMB = [
 const VMB = {
   tanque: [...mx([[P.r(.3, .5, 2.6), 'BD', .34, -.85, -2.2]]), [P.c(.07, .12, 2.9, 8), 'LH', 0, -.82, -2.3, X], [P.r(1.8, .4, 1), 'BS', 0, -1.1, -1]],
   caca: [[P.r(1.9, .36, .6), 'BS', 0, -.72, -.9], [P.b(.7, .02, .03, .005), 'LH', 0, -.53, -.78], ...mx([[P.r(.14, 1.6, .16), 'BD', .9, .1, -1.05, .35, 0, .42]]), [P.k(.22, 1.5, 5), 'BR', 0, -.7, -1.9, -X]],
+  moto: [...mx([[P.r(.14, .1, .34), 'BD', .4, -.56, -.68], [P.r(.16, .14, .6), 'BS', .42, -.64, -1.1], [P.k(.05, .45, 5), 'LV', .42, -.62, -1.6, -X]]), [P.s(.12, 2), 'LV', 0, -.62, -.9], [P.r(.5, .2, .4), 'BS', 0, -.78, -1], ...[1.35, 1.6, 1.85].map(t => [P.r(.4, .26, .3), 'BD', 0, -.5 + Math.cos(t) * .86, -Math.sin(t) * .86, X - t])],
   coletor: [[P.r(1.4, .3, .7), 'BS', 0, -.72, -.9], ...mx([[P.k(.13, 1.1, 5), 'BD', .35, -.6, -1.6, -X]]), [P.k(.1, .6, 5), 'LH', 0, -.6, -1.6, -X]]
 };
 const VM = {}; ARM.forEach((g, i) => { const z = [-.3, -.3, -.33, -.27][i], f = [.004, -.02, 0, -.04][i]; VM['soldado' + i] = [merge(at([...g, ...maoD, ...maoE(z, f - .02)], .11, -.125, -.3)), merge(at([...ARMB[i], ...pedraM(z)], .11, -.125, -.3))]; });
@@ -236,30 +252,57 @@ const skyMat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: fals
 }` });
 
 // ── Terreno ──
-function ground(HALF, ROCKS, NODES) {
-  const N = 1024, sc = document.createElement('canvas'); sc.width = sc.height = N; const sx = sc.getContext('2d'), k = N / (HALF * 2), px = v => (v + HALF) * k; // R concreto, G queimado, B sombra de contato
+// Relevo do chão: o leito do rio, os lagos e as poças de lava ficam abaixo do nível do resto do mapa
+const sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+function fundo(T) {
+  return (x, z) => {
+    let h = 0; if (Math.abs(z - x) * .7072 < 40) h = -.9 * (1 - sm(2.5, 6.5, T.rioPerto(x, z)[0]));
+    for (const [lx, lz, r] of T.LAGOS) { const d = Math.hypot(x - lx, z - lz); if (d < r + 2) h = Math.min(h, -1.6 * (1 - sm(r - 3, r + 1.5, d))); }
+    for (const [lx, lz, r] of T.LAVA) { const d = Math.hypot(x - lx, z - lz); if (d < r + 1.5) h = Math.min(h, -.5 * (1 - sm(r - 2, r + 1, d))); }
+    return h;
+  };
+}
+function ground(HALF, ROCKS, NODES, BASE, T) {
+  const dep = fundo(T);
+  { // máscara do terreno: R margem úmida, G calor da lava, B profundidade do chão (0 a 1,6 m), usada na lama e na borda suave da água
+    const n = 1024, c = document.createElement('canvas'); c.width = c.height = n; const x2 = c.getContext('2d'), im = x2.createImageData(n, n);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const x = (i + .5) / n * 2 * HALF - HALF, z = (j + .5) / n * 2 * HALF - HALF, k = (j * n + i) * 4; let w = 0, l = 0, b = 0;
+      if (Math.abs(z - x) * .7072 < 45) w = 1 - sm(T.RIO_CHEIO - 1, T.RIO_CHEIO + 5, T.rioPerto(x, z)[0]);
+      for (const [lx, lz, r] of T.LAGOS) w = Math.max(w, 1 - sm(r, r + 6, Math.hypot(x - lx, z - lz))); b = -dep(x, z) / 1.6;
+      for (const [lx, lz, r] of T.LAVA) l = Math.max(l, 1 - sm(r, r + 11, Math.hypot(x - lx, z - lz)));
+      im.data[k] = w * 255; im.data[k + 1] = l * 255; im.data[k + 2] = b * 255; im.data[k + 3] = 255;
+    }
+    x2.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(c); t.flipY = false; U.tW.value = t;
+  }
+  const N = 2048, sc = document.createElement('canvas'); sc.width = sc.height = N; const sx = sc.getContext('2d'), k = N / (HALF * 2), px = v => (v + HALF) * k; // R concreto, G queimado, B sombra de contato
   sx.fillStyle = '#000'; sx.fillRect(0, 0, N, N); sx.globalCompositeOperation = 'lighter';
   const blob = (x, z, r, c, a = 1, i = .35) => { const g = sx.createRadialGradient(px(x), px(z), r * k * i, px(x), px(z), r * k); g.addColorStop(0, `rgba(${c},${a})`); g.addColorStop(1, `rgba(${c},0)`); sx.globalCompositeOperation = 'lighter'; sx.fillStyle = g; sx.fillRect(px(x) - r * k, px(z) - r * k, 2 * r * k, 2 * r * k); splat.needsUpdate = true; };
   const splat = new THREE.CanvasTexture(sc); splat.flipY = false; splat.anisotropy = 8; U.tS.value = splat;
   for (const [x, z, r] of ROCKS) blob(x, z, r * 1.55, '0,0,255', .95, .6); for (const n of NODES) blob(n[0], n[1], 3, '0,0,255', .6);
   const pads = new Set(), pad = (id, x, z, r) => { if (pads.has(id)) return; pads.add(id); sx.globalCompositeOperation = 'lighter'; sx.fillStyle = 'rgb(255,0,0)'; const q = r * 1.28 * k; sx.beginPath(); for (let i = 0; i < 8; i++) { const a = i * PI / 4 + PI / 8; sx[i ? 'lineTo' : 'moveTo'](px(x) + Math.cos(a) * q, px(z) + Math.sin(a) * q); } sx.fill(); blob(x, z, r * 1.35, '0,0,255', .75, .7); };
-  const S = 700, seg = 180, g = new THREE.PlaneGeometry(S, S, seg, seg); g.rotateX(-X); const a = g.attributes.position;
-  for (let i = 0; i < a.count; i++) { let x = a.getX(i), z = a.getZ(i); const f = t => { const u = t / (S / 2); return Math.sign(u) * (Math.abs(u) * .42 + Math.pow(Math.abs(u), 3) * .58) * S / 2; }; x = f(x); z = f(z); const o = Math.max(Math.abs(x), Math.abs(z)) - HALF - 3, h = o > 0 ? Math.min(1, o / 45) * (fbm(x * .02 + 50, z * .02 + 50) * 22 - 5) : 0; a.setXYZ(i, x, Math.max(h, -1), z); } g.computeVertexNormals();
+  { const [bx, bz] = BASE[0]; sx.globalCompositeOperation = 'lighter'; sx.fillStyle = 'rgb(255,0,0)'; for (let i = 0; i < 10; i++) { const a = i * .68 + rnd() * .3 + 2.1, d = 8.5 + rnd() * 9, w = (2.5 + rnd() * 4) * k, h = (2 + rnd() * 3) * k; sx.save(); sx.translate(px(bx + Math.cos(a) * d), px(bz + Math.sin(a) * d)); sx.rotate(a); sx.fillRect(-w / 2, -h / 2, w, h); sx.restore(); } } // placas de concreto em volta da base da Colônia
+  const S = 780, seg = 330, g = new THREE.PlaneGeometry(S, S, seg, seg); g.rotateX(-X); const a = g.attributes.position;
+  for (let i = 0; i < a.count; i++) { let x = a.getX(i), z = a.getZ(i); const f = t => { const u = t / (S / 2); return Math.sign(u) * (Math.abs(u) * .6 + Math.pow(Math.abs(u), 3) * .4) * S / 2; }; x = f(x); z = f(z); const o = Math.max(Math.abs(x), Math.abs(z)) - HALF - 3; let h = o > 0 ? Math.min(1, o / 45) * (fbm(x * .02 + 50, z * .02 + 50) * 22 - 5) : 0;
+    if (o > 0 && Math.abs(z - x) * .7072 < 60) h *= sm(12, 40, T.rioPerto(x, z)[0]); /* o rio abre um vale nas montanhas */ a.setXYZ(i, x, Math.max(h, -1) + dep(x, z), z); } g.computeVertexNormals();
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }); m.customProgramCacheKey = () => 'fvchao';
   m.onBeforeCompile = s => { Object.assign(s.uniforms, U); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=position;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;uniform float uT;uniform sampler2D tN,tP,tS,aC,aN,dC,dN,rC,rN,fC,fN;').replace('void main() {', `float gH(vec2 w,float ar,float rk){vec3 b=texture2D(tN,w*.047+ar*.12).rgb,e=texture2D(tN,w*.31).rgb;float rip=sin((w.x*.8+w.y*1.7)+ar*26.+b.r*5.)*.5+.5;return mix(rip*.07+e.r*.16,smoothstep(0.,.3,b.b)*.15+e.r*.3,rk)+e.g*.025;}
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;uniform float uT;uniform sampler2D tN,tP,tS,tW,aC,aN,dC,dN,rC,rN,fC,fN;').replace('void main() {', `float gH(vec2 w,float ar,float rk){vec3 b=texture2D(tN,w*.047+ar*.12).rgb,e=texture2D(tN,w*.31).rgb;float rip=sin((w.x*.8+w.y*1.7)+ar*26.+b.r*5.)*.5+.5;return mix(rip*.07+e.r*.16,smoothstep(0.,.3,b.b)*.15+e.r*.3,rk)+e.g*.025;}
       void main() {`)
       .replace('#include <color_fragment>', `vec2 w=vW.xz;float D=length(vViewPosition);vec3 a=texture2D(tN,w*.011).rgb,b=texture2D(tN,w*.047+a.r*.12).rgb;
-        vec2 su=(w+${HALF.toFixed(1)})/${(HALF * 2).toFixed(1)};vec3 sp=(su.x<0.||su.y<0.||su.x>1.||su.y>1.)?vec3(0.):texture2D(tS,su).rgb;
+        vec2 su=(w+${HALF.toFixed(1)})/${(HALF * 2).toFixed(1)};vec3 sp=(su.x<0.||su.y<0.||su.x>1.||su.y>1.)?vec3(0.):texture2D(tS,su).rgb;vec3 tw=(su.x<0.||su.y<0.||su.x>1.||su.y>1.)?vec3(0.):texture2D(tW,su).rgb;
         vec2 u1=w*.21,u2=mat2(.8,.6,-.6,.8)*w*.061+.37;float mx1=smoothstep(.35,.65,b.r)*.5+.25+.25*smoothstep(20.,80.,D);
         vec3 sc=mix(texture2D(aC,u1).rgb,texture2D(aC,u2).rgb,mx1),dc=mix(texture2D(dC,u1*.9).rgb,texture2D(dC,u2).rgb,mx1),rc=mix(texture2D(rC,w*.12).rgb,texture2D(rC,u2*.7).rgb,mx1),fc=texture2D(fC,w*.22).rgb;
         vec3 sn=mix(texture2D(aN,u1).rgb,texture2D(aN,u2).rgb,mx1),dn=mix(texture2D(dN,u1*.9).rgb,texture2D(dN,u2).rgb,mx1),rn=mix(texture2D(rN,w*.12).rgb,texture2D(rN,u2*.7).rgb,mx1),fn=texture2D(fN,w*.22).rgb;
         float kd=smoothstep(-.10,.12,(a.r*.6+b.r*.5-.52)+(dot(dc,vec3(.33))-.42)*.6),kr=smoothstep(.0,.16,(a.r*.75+b.g*.1+sp.b*.35-.66)+(dot(rc,vec3(.33))-.3)*.9);
         sc*=sc;dc*=dc;rc*=rc;fc*=fc;vec3 col=mix(sc*vec3(.92,.66,.46),dc*vec3(1.2,.83,.6),kd);col=mix(col,dot(rc,vec3(.33))*vec3(2.5,1.75,1.3),kr);vec3 nt=mix(mix(sn,dn,kd),rn,kr);col*=.78+.44*a.r;
         vec3 pn=texture2D(tP,w*.085).rgb;float pe=smoothstep(.35,.65,sp.r),dust=smoothstep(.42,.72,b.r)*.75;vec3 pc=fc*(.6+.5*pn.g)*(.45+.6*smoothstep(.1,.5,pn.r))*vec3(.8,.78,.76);float hz=step(.1,sp.r)*pe*(1.-smoothstep(.8,.97,sp.r));pc=mix(pc,mix(vec3(.34,.21,.045),vec3(.03),step(.5,fract((w.x+w.y)*.7))),hz*.6);
-        pc=mix(pc,col,dust);col=mix(col,pc,pe);nt=mix(nt,fn,pe*(1.-dust));col*=1.-.68*sp.b;col=mix(col,vec3(.014,.012,.011),sp.g*.85*(.4+.8*nt.b));diffuseColor.rgb=col;float fvRo=clamp(nt.b*.5+.48,.35,1.);
+        pc=mix(pc,col,dust);col=mix(col,pc,pe);nt=mix(nt,fn,pe*(1.-dust));col*=1.-.68*sp.b;col=mix(col,vec3(.014,.012,.011),sp.g*.85*(.4+.8*nt.b));
+        col=mix(col,col*vec3(.40,.37,.33),tw.r*.75);float lama=smoothstep(.02,.22,tw.b)*(1.-tw.g);col=mix(col,vec3(.075,.06,.05),lama*.85);
+        float lvM=max(1.-smoothstep(9.,30.,length(w-vec2(${BASE[1][0].toFixed(1)},${BASE[1][1].toFixed(1)}))),tw.g),lvC=(1.-smoothstep(.012,.06,texture2D(tN,w*.026+.17+(b.rg-.5)*.09).b))*(.55+.45*smoothstep(.3,.6,a.g))*lvM*(1.-pe);col=mix(col,col*vec3(.38,.27,.23),lvM*.55);col*=1.-lvC*.85;
+        float fvCl=smoothstep(.42,.72,texture2D(tN,w*.0045+vec2(uT*.0035,uT*.002)).r);col*=1.-fvCl*.3;diffuseColor.rgb=col;float fvRo=mix(clamp(nt.b*.5+.48,.35,1.),.28,max(tw.r*.6,lama));
         vec2 gd=(nt.xy*2.-1.)*vec2(-1.,1.)*1.15*(1.-.6*smoothstep(50.,180.,D));float ep=.05+D*.0016,rkk=kr;float h0=gH(w,a.r,rkk);gd+=vec2(gH(w+vec2(ep,0.),a.r,rkk)-h0,gH(w+vec2(0.,ep),a.r,rkk)-h0)/ep*.35*(1.-pe)*(1.-smoothstep(40.,120.,D));`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=fvRo;').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=normalize(normal+mat3(viewMatrix)*vec3(-gd.x,0.,-gd.y));'); };
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vec3(2.4,.5,.06)*lvC*(.75+.25*sin(uT*1.7+w.x*.4+w.y*.3));').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=fvRo;').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=normalize(normal+mat3(viewMatrix)*vec3(-gd.x,0.,-gd.y));'); };
   const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; return { mesh, pad, scorch: (x, z, r) => { blob(x, z, r, '0,255,0', .55, .05); } };
 }
 // Rocha esculpida por ruído, com normais suavizadas
@@ -268,16 +311,92 @@ function boulder(r, h, det, q, box = 3) {
   for (let i = 0; i < a.count; i++) { const x = a.getX(i), y = a.getY(i), z = a.getZ(i), l = Math.hypot(x, z) || 1, R = Math.pow(Math.max(0, 1 - Math.pow(Math.abs(y), box)), 1 / box); const nx = x / l, nz = z / l, yy = Math.sign(y) * Math.pow(Math.abs(y), .9); const led = Math.sin(yy * 9 + noise(nx * 2 + q, nz * 2, 3) * 5) * .055, big = (fbm(nx * 1.4 + q + 20, yy * .8 + 20, nz * 1.4 + 20) - .5) * .75, rid = -Math.pow(1 - Math.abs(noise(nx * 3.2 + q + 40, 5, nz * 3.2 + 40) * 2 - 1), 4) * .22; const rr = r * R * (1.02 - yy * .22 + led + big * .55 + rid); a.setXYZ(i, nx * rr, yy * h * (1 + big * .25) + (yy > .7 ? (noise(x * 3 + q, z * 3) - .5) * h * .14 : 0), nz * rr); }
   g.computeVertexNormals(); const n = g.attributes.normal, M = new Map(), key = i => `${a.getX(i).toFixed(2)},${a.getY(i).toFixed(2)},${a.getZ(i).toFixed(2)}`; for (let i = 0; i < a.count; i++) { const K = key(i), v = M.get(K) || [0, 0, 0]; v[0] += n.getX(i); v[1] += n.getY(i); v[2] += n.getZ(i); M.set(K, v); } for (let i = 0; i < a.count; i++) { const v = M.get(key(i)), l = Math.hypot(...v) || 1; n.setXYZ(i, v[0] / l, v[1] / l, v[2] / l); } return g;
 }
-function scenery(HALF, ROCKS, NODES) {
+function scenery(HALF, ROCKS, NODES, BASE, T) {
+  const molhado = (x, z, m = 0) => (Math.abs(z - x) * .7072 < 40 && T.rioPerto(x, z)[0] < 7 + m) || T.LAGOS.some(l => Math.hypot(l[0] - x, l[1] - z) < l[2] + 1.5 + m) || T.LAVA.some(l => Math.hypot(l[0] - x, l[1] - z) < l[2] + 2 + m);
   const parts = [], far = [], tint = ['#8a6350', '#7a5546', '#946c56'], group = new THREE.Group();
   ROCKS.forEach(([x, z, r], i) => { parts.push([boulder(r, r * 1.12, 10, i * 3.1), tint[i % 3], x, 0, z]); for (let j = 0; j < 5; j++) { const a = rnd() * 6.3, s = r * (.1 + rnd() * .16); parts.push([boulder(s, s * .8, 2, j + i * 7), tint[j % 3], x + Math.cos(a) * (r + s * .4), 0, z + Math.sin(a) * (r + s * .4)]); } });
-  for (let i = 0; i < 44; i++) { const a = i / 44 * 6.283 + rnd() * .12, d = 122 + rnd() * 90, s = 12 + rnd() * 22, g = boulder(s, s * (.8 + rnd() * 1.5), 7, i * 5.7, 4); far.push([g, tint[i % 3], Math.cos(a) * d, 0, Math.sin(a) * d]); }
+  for (let i = 0; i < 44; i++) { const a = i / 44 * 6.283 + rnd() * .12, d = HALF + 44 + rnd() * 90, s = 12 + rnd() * 22, g = boulder(s, s * (.8 + rnd() * 1.5), 7, i * 5.7, 4); far.push([g, tint[i % 3], Math.cos(a) * d, 0, Math.sin(a) * d]); }
   const m = new THREE.Mesh(merge(parts, 0), mats.rocha); m.castShadow = m.receiveShadow = true; group.add(m, new THREE.Mesh(merge(far, 0), mats.rocha)); // as montanhas não projetam sombra para não cobrir as bases
+  // Destroços de naves encostados nas rochas grandes (dentro da área de colisão da rocha, para ninguém atravessar)
+  const wreck = s => [[P.b(3.2 * s, .7 * s, 1.5 * s, .12, .8, .7), '#3a3d3c', 0, .25 * s, 0, .12, 0, .18], [P.b(1.6 * s, .5 * s, 1.1 * s, .1), '#2b2d2c', -.6 * s, .7 * s, .1 * s, .3, .4, -.2], [P.w(1.4 * s, .5 * s, 1.6 * s, -.6 * s), '#454846', .8 * s, .35 * s, .3 * s, .4, 0, .5], [P.c(.22 * s, .26 * s, 1.8 * s, 10), 'MT', .2 * s, .3 * s, .9 * s, X, .3, 0], [P.c(.3 * s, .34 * s, .4 * s, 12), 'DK', 1.5 * s, .2 * s, -.2 * s, 0, 0, X], [P.b(.5 * s, .06 * s, .9 * s, .02), 'WL', -1.2 * s, .45 * s, -.5 * s, .2], [P.b(1.1 * s, .05 * s, .1 * s, .01), 'TG', .3 * s, .62 * s, -.74 * s, .12, 0, .18]];
+  ROCKS.filter(r => r[2] >= 4.5).forEach(([x, z, r], i) => { const a = rnd() * 6.283, s = .8 + rnd() * .5, w = new THREE.Mesh(merge(wreck(s)), mats.metal); w.position.set(x + Math.cos(a) * r * .95, -.15, z + Math.sin(a) * r * .95); w.rotation.y = -a + PI / 2 + (rnd() - .5) * .6; w.castShadow = w.receiveShadow = true; group.add(w); });
+  // Esqueletos de criaturas gigantes além da borda do mapa
+  const bone = '#cfc3ad', ribs = [[P.c(.32, .26, 15, 10), bone, 0, 5.6, 0, X]]; for (let i = 0; i < 11; i++) { const z = -6.5 + i * 1.3, R = 5.6 * Math.sin((i + 1.2) / 12.4 * PI); ribs.push([P.t(R, .24, 14, PI), bone, 0, 5.6 - R, z, 0, 0, 0]); } ribs.push([P.s(1.6, 1), bone, 0, 5.2, 8.6], [P.k(.5, 2.6, 6), bone, .9, 5.6, 9.6, 1.2, 0, -.5], [P.k(.5, 2.6, 6), bone, -.9, 5.6, 9.6, 1.2, 0, .5]);
+  const sk = merge(ribs); for (const [x, z, ry, s] of [[-HALF - 16, 18, .4, 1.1], [HALF + 14, -30, 2.2, .9], [34, HALF + 18, 1.3, 1.25]]) { const m = new THREE.Mesh(sk, mats.metal); m.position.set(x, -1.2 * s, z); m.rotation.set(.08, ry, .12); m.scale.setScalar(s); m.castShadow = true; group.add(m); }
+  // Pilhas de caixas e barris junto às bordas
+  const junk = []; for (let c = 0; c < 18; c++) { const side = c % 4, t = (rnd() - .5) * (HALF * 2 - 20), o = HALF - 2.5 + rnd() * 7, cx = side < 2 ? (side ? o : -o) : t, cz = side < 2 ? t : (side === 2 ? o : -o); if (ROCKS.some(r => Math.hypot(r[0] - cx, r[1] - cz) < r[2] + 3) || molhado(cx, cz, 6)) continue;
+    for (let i = 0; i < 3 + rnd() * 4; i++) { const x = cx + (rnd() - .5) * 3, z = cz + (rnd() - .5) * 3, ry = rnd() * 3; if (rnd() < .55) { const s = .55 + rnd() * .35; junk.push([P.b(s, s, s, .05), rnd() < .5 ? 'YL' : '#4c5a4f', x, s / 2, z, 0, ry]); if (rnd() < .4) junk.push([P.b(s * .8, s * .8, s * .8, .05), '#4c5a4f', x + .1, s + s * .4, z, 0, ry + .5]); } else junk.push(rnd() < .3 ? [P.c(.28, .28, .8, 12), '#7a3a26', x, .28, z, X, ry] : [P.c(.28, .28, .8, 12), rnd() < .5 ? 'DK' : '#7a3a26', x, .4, z]); } }
+  if (junk.length) { const j = new THREE.Mesh(merge(junk, 0), mats.metal); j.castShadow = j.receiveShadow = true; group.add(j); }
   // pedrinhas e vegetação instanciadas
-  const inst = (geo, mat, n, f) => { const I = new THREE.InstancedMesh(geo, mat, n); for (let i = 0; i < n; i++) { let x, z; do { x = (rnd() - .5) * 2 * (HALF + 12); z = (rnd() - .5) * 2 * (HALF + 12); } while ([...ROCKS, ...NODES].some(r => Math.hypot(r[0] - x, r[1] - z) < r[2] + .5)); const s = f(i); I.setMatrixAt(i, M4.compose(V(x, 0, z), Q.setFromEuler(E3.set(0, rnd() * 6, 0)), V(s, s * (.7 + rnd() * .6), s))); } I.receiveShadow = true; group.add(I); };
-  inst(merge([[boulder(1, .7, 1, 4), '#5d372b']]), mats.rocha, 520, () => .07 + Math.pow(rnd(), 4) * .55);
-  const reed = []; for (let i = 0; i < 9; i++) { const a = i * 2.4, r = .1 + i * .035, h = .5 + rnd() * .7; reed.push([P.k(.035, h, 4), '#3c4a2c', Math.cos(a) * r, h / 2, Math.sin(a) * r, Math.sin(a) * .3, 0, -Math.cos(a) * .3], [P.s(.035, 0), 'GS', Math.cos(a) * (r + h * .28), h * .95, Math.sin(a) * (r + h * .28)]); } inst(merge(reed), mats.metal, 150, () => .6 + rnd() * .7);
+  const inst = (geo, mat, n, f, onde) => { const I = new THREE.InstancedMesh(geo, mat, n); for (let i = 0; i < n; i++) { let x, z; do { [x, z] = onde ? onde() : [(rnd() - .5) * 2 * (HALF + 12), (rnd() - .5) * 2 * (HALF + 12)]; } while ([...ROCKS, ...NODES].some(r => Math.hypot(r[0] - x, r[1] - z) < r[2] + .5) || (!onde && molhado(x, z))); const s = f(i); I.setMatrixAt(i, M4.compose(V(x, 0, z), Q.setFromEuler(E3.set(0, rnd() * 6, 0)), V(s, s * (.7 + rnd() * .6), s))); } I.receiveShadow = true; group.add(I); };
+  inst(merge([[boulder(1, .7, 1, 4), '#5d372b']]), mats.rocha, 1300, () => .07 + Math.pow(rnd(), 4) * .55);
+  const reed = []; for (let i = 0; i < 9; i++) { const a = i * 2.4, r = .1 + i * .035, h = .5 + rnd() * .7; reed.push([P.k(.035, h, 4), '#3c4a2c', Math.cos(a) * r, h / 2, Math.sin(a) * r, Math.sin(a) * .3, 0, -Math.cos(a) * .3], [P.s(.035, 0), 'GS', Math.cos(a) * (r + h * .28), h * .95, Math.sin(a) * (r + h * .28)]); } inst(merge(reed), mats.metal, 260, () => .6 + rnd() * .7);
+  const margem = () => { if (rnd() < .3) { const l = T.LAGOS[rnd() * T.LAGOS.length | 0], a = rnd() * 6.283, d = l[2] + 1.2 + rnd() * 3; return [l[0] + Math.cos(a) * d, l[1] + Math.sin(a) * d]; } const p = T.RIO[1 + (rnd() * (T.RIO.length - 2) | 0)], a = rnd() * 6.283, d = 6 + rnd() * 6; return [p[0] + Math.cos(a) * d, p[1] + Math.sin(a) * d]; };
+  inst(merge(reed), mats.metal, 700, () => .7 + rnd() * .9, () => { let p; do p = margem(); while (molhado(p[0], p[1], -1.5) || T.naPonte(p[0], p[1]) || Math.max(Math.abs(p[0]), Math.abs(p[1])) > HALF + 8); return p; }); // juncos nas margens
   return group;
+}
+// ── Água, lava e pontes ──
+// A superfície do rio é uma fita ao longo do leito; a largura e a altura vêm do nível (uL) e mudam no próprio shader.
+function aguaMat(lago) {
+  const m = new THREE.MeshStandardMaterial({ roughness: .08, metalness: 0, transparent: true }); m.customProgramCacheKey = () => lago ? 'fvlago' : 'fvrio'; m.uL = { value: 0 };
+  m.onBeforeCompile = s => { Object.assign(s.uniforms, U, { uL: m.uL });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aU,aS;attribute vec2 aN;uniform float uL;varying float vU,vY;varying vec2 vF,vP;')
+      .replace('#include <begin_vertex>', lago ? '#include <begin_vertex>\ntransformed.y=-.32-.13*pow(aU,10.);vU=aU;vF=transformed.xz;vP=transformed.xz;vY=transformed.y;'
+        : `#include <begin_vertex>\nfloat Wd=${T0.RIO_CALMO.toFixed(1)}+${(T0.RIO_CHEIO - T0.RIO_CALMO).toFixed(1)}*uL+.9,Yw=-.32+1.42*uL;transformed.xz+=aN*aU*Wd;transformed.y=Yw-(Yw+.45)*pow(abs(aU),10.);vU=aU;vF=vec2(aU*Wd,aS);vP=transformed.xz;vY=transformed.y;`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uT,uL;uniform sampler2D tN,tW;varying float vU,vY;varying vec2 vF,vP;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float fl=uT*(${lago ? '.02' : '.25+uL*1.4'}),au=abs(vU);
+        float gy=-texture2D(tW,(vP+${T0.HALF.toFixed(1)})/${(2 * T0.HALF).toFixed(1)}).b*1.6,fd=smoothstep(.0,.16,vY-gy);
+        float fo=(${lago ? '0.' : 'smoothstep(.8,.98,au)'}+(1.-smoothstep(.04,.3,vY-gy)))*(.35+.65*texture2D(tN,vF*.09-vec2(0.,fl*.5)).g)+uL*smoothstep(.62,.82,texture2D(tN,vF*vec2(.05,.022)-vec2(0.,fl*.3)).r)*.5;fo=clamp(fo,0.,.85);
+        diffuseColor.rgb=mix(mix(vec3(.022,.07,.068),vec3(.075,.07,.045),uL*.8),vec3(.80,.78,.72),fo);diffuseColor.a=mix(.82,.95,max(uL,fo))*fd;`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(.05,.55,fo);')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        vec2 q1=vF*.03-vec2(0.,fl*.05),q2=vF*.085+vec2(.31,.17)-vec2(fl*.01,fl*.15);float e=.004,h0=texture2D(tN,q1).r+texture2D(tN,q2).r*.6,hx=texture2D(tN,q1+vec2(e,0.)).r+texture2D(tN,q2+vec2(e,0.)).r*.6,hz=texture2D(tN,q1+vec2(0.,e)).r+texture2D(tN,q2+vec2(0.,e)).r*.6;
+        vec2 rp=vec2(hx-h0,hz-h0)/e*(.016+uL*.02);
+        normal=normalize(mat3(viewMatrix)*normalize(vec3(rp.x,1.,rp.y)));`); };
+  return m;
+}
+let T0 = null;
+function terreno(T) {
+  T0 = T; const group = new THREE.Group(), dep = fundo(T);
+  { // rio
+    const us = [-1, -.98, -.95, -.9, -.82, -.68, -.45, -.2, 0, .2, .45, .68, .82, .9, .95, .98, 1], P = T.RIO, n = P.length, m = us.length, pos = [], aU = [], aN = [], aS = [], idx = [];
+    for (let i = 0; i < n; i++) { const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], tx = b[0] - a[0], tz = b[1] - a[1], l = Math.hypot(tx, tz); for (const u of us) { pos.push(P[i][0], 0, P[i][1]); aU.push(u); aN.push(-tz / l, tx / l); aS.push(i * 4); } }
+    for (let i = 0; i < n - 1; i++) for (let j = 0; j < m - 1; j++) { const p = i * m + j; idx.push(p, p + 1, p + m, p + 1, p + m + 1, p + m); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aU', new THREE.Float32BufferAttribute(aU, 1)); g.setAttribute('aN', new THREE.Float32BufferAttribute(aN, 2)); g.setAttribute('aS', new THREE.Float32BufferAttribute(aS, 1));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((v, k) => k % 3 === 1 ? 1 : 0), 3)); g.setIndex(idx);
+    const rio = new THREE.Mesh(g, aguaMat(false)); rio.frustumCulled = false; rio.receiveShadow = true; rio.renderOrder = 1; group.add(rio); group.rio = rio;
+  }
+  const lagoM = aguaMat(true);
+  for (const [x, z, r] of T.LAGOS) { // lago: disco em anéis, aU vai de 0 no centro a 1 na margem
+    const rs = [0, .3, .55, .75, .86, .93, .97, 1], k = 56, pos = [], aU = [], idx = [];
+    for (const u of rs) for (let j = 0; j < k; j++) { const a = j / k * PI * 2; pos.push(x + Math.cos(a) * u * (r + .9), 0, z + Math.sin(a) * u * (r + .9)); aU.push(u); }
+    for (let i = 0; i < rs.length - 1; i++) for (let j = 0; j < k; j++) { const p = i * k + j, q = i * k + (j + 1) % k; idx.push(p, q, p + k, q, q + k, p + k); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aU', new THREE.Float32BufferAttribute(aU, 1)); g.setAttribute('aN', new THREE.Float32BufferAttribute(new Array(aU.length * 2).fill(0), 2)); g.setAttribute('aS', new THREE.Float32BufferAttribute(new Array(aU.length).fill(0), 1));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((v, i) => i % 3 === 1 ? 1 : 0), 3)); g.setIndex(idx); const l = new THREE.Mesh(g, lagoM); l.receiveShadow = true; l.renderOrder = 1; group.add(l);
+  }
+  // lava: crosta escura que racha e brilha; valores acima de 1 acendem o brilho da tela
+  const lavaM = new THREE.ShaderMaterial({ uniforms: { uT: U.uT, tN: U.tN, tW: U.tW }, fog: false, transparent: true,
+    vertexShader: 'varying vec2 vW;varying float vR;attribute float aR;void main(){vR=aR;vec4 w=modelMatrix*vec4(position,1.);vW=w.xz;gl_Position=projectionMatrix*viewMatrix*w;}',
+    fragmentShader: `uniform float uT;uniform sampler2D tN,tW;varying vec2 vW;varying float vR;
+      void main(){vec2 fl=vec2(uT*.006,uT*.004);float a=texture2D(tN,vW*.045+fl).r,b=texture2D(tN,vW*.13-fl*1.7+a*.08).g,c=texture2D(tN,vW*.4+fl*3.).b;
+        float crust=smoothstep(.46,.58,a*.75+b*.4+vR*vR*.35-.12),vein=1.-smoothstep(.0,.06,abs(b-.5)-.02);
+        vec3 hot=mix(vec3(4.2,1.15,.12),vec3(2.4,.38,.03),c)*(.85+.25*sin(uT*1.6+a*9.));
+        vec3 col=mix(hot,vec3(.045,.03,.026)+vec3(.9,.2,.02)*vein*(.4+.6*sin(uT*2.3+b*7.)),crust);
+        float gy=-texture2D(tW,(vW+${T.HALF.toFixed(1)})/${(2 * T.HALF).toFixed(1)}).b*1.6;gl_FragColor=vec4(col,smoothstep(.0,.08,-.2-gy));}` });
+  for (const [x, z, r] of T.LAVA) { const g = new THREE.CircleGeometry(r + .7, 48); g.rotateX(-X); const p = g.attributes.position, aR = []; for (let i = 0; i < p.count; i++) aR.push(Math.hypot(p.getX(i), p.getZ(i)) / (r + .7)); g.setAttribute('aR', new THREE.Float32BufferAttribute(aR, 1)); const m = new THREE.Mesh(g, lavaM); m.position.set(x, -.2, z); group.add(m); }
+  // pontes: tabuleiro alto no meio, rampas nas pontas, guarda-corpo e pilares dentro do leito
+  const br = [], H = 1.5, th = Math.atan(H / 5), rl = Math.hypot(5, H);
+  br.push([P.b(18, .4, 6.4, .05), '#4a4f4d', 0, H - .2, 0], [P.b(18, .75, .32, .05), 'DK', 0, H - .55, 3.2], [P.b(18, .75, .32, .05), 'DK', 0, H - .55, -3.2]);
+  for (const sx of [-1, 1]) { br.push([P.b(rl, .4, 6.4, .05), '#4a4f4d', sx * 11.5, H / 2 - .2, 0, 0, 0, -sx * th]); for (const z of [-3.15, 3.15]) br.push([P.b(rl, .1, .1, .01), 'YL', sx * 11.5, H / 2 + .9, z, 0, 0, -sx * th]); }
+  for (const z of [-3.15, 3.15]) { br.push([P.b(18, .12, .12, .02), 'YL', 0, H + .9, z]); for (let x = -9; x <= 9; x += 3) br.push([P.b(.16, .9, .16, .02), 'MT', x, H + .45, z]); }
+  for (let x = -6; x <= 6; x += 6) for (const z of [-2.3, 2.3]) br.push([P.c(.42, .55, 3.4, 10), 'MT', x, -.4, z], [P.c(.62, .62, .25, 10), 'DK', x, -.15, z]);
+  for (let x = -8; x <= 8; x += 4) br.push([P.b(1.6, .02, .14, .005), 'YL', x, H + .01, 0]);
+  const bg = merge(br);
+  for (const p of T.PONTES) { const m = new THREE.Mesh(bg, mats.metal); m.position.set(p.x, 0, p.z); m.rotation.y = Math.atan2(-p.tx, -p.tz); /* o eixo x local vira o eixo da ponte, de margem a margem */ m.castShadow = m.receiveShadow = true; group.add(m); }
+  // altura visual de quem anda no chão: sobe na ponte, afunda no leito e na lava (a simulação continua plana)
+  const alt = (x, z) => { for (const p of T.PONTES) { const dx = x - p.x, dz = z - p.z, c = dx * p.tx + dz * p.tz, a = Math.abs(dz * p.tx - dx * p.tz); if (Math.abs(c) < p.W + .4 && a < p.L) return a < 9 ? H : H * (p.L - a) / 5; } return dep(x, z) * .92; };
+  return { group, alt, nivel: v => { group.rio.material.uL.value = v; } };
 }
 function nodeMesh([x, z, r, gas], i) {
   const p = []; if (gas) { p.push([boulder(1.9, .75, 7, i * 2, 2), '#4a3a34', 0, 0, 0], [P.c(.75, .9, .2, 14), 'GS', 0, .68, 0], [P.t(.95, .17, 16), '#3a2c28', 0, .72, 0, X]); for (let j = 0; j < 5; j++) p.push([P.s(.12 + rnd() * .12, 1), 'GS', Math.cos(j * 1.3) * 1.4, .45, Math.sin(j * 1.3) * 1.4]); }
@@ -302,5 +421,7 @@ class Particles {
 const GradeShader = { uniforms: { tDiffuse: { value: null }, uT: { value: 0 }, hurt: { value: 0 }, nv: { value: 0 } }, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader: `uniform sampler2D tDiffuse;uniform float uT,hurt,nv;varying vec2 v;vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
   void main(){vec3 c=texture2D(tDiffuse,v).rgb*1.18;c=mix(c,vec3(.22,1.,.38)*pow(dot(c,vec3(.3,.59,.11))*9.,.7)*.5,nv);vec2 p=v-.5;float d=dot(p,p);c*=1.-d*.75;c=aces(c);float l=dot(c,vec3(.3,.59,.11));c=mix(vec3(l),c,1.02);c=mix(c*vec3(.96,1.01,1.04),c*vec3(1.02,1.,.97),smoothstep(.1,.7,l));c=pow(max(c,0.),vec3(1./2.2));c+=(fract(sin(dot(v+fract(uT),vec2(12.9898,78.233)))*43758.5)-.5)*(.022+nv*.13);c*=1.-nv*.07*step(.5,fract(v.y*220.));c=mix(c,vec3(.7,.06,.02),hurt*smoothstep(.12,.5,d));gl_FragColor=vec4(c,1.);}` };
-root.FVM = { GEO, VM, mats, U, loading, SUN, skyMat, ground, scenery, nodeMesh, Particles, GradeShader, lin, merge, P, matOf: t => t ? mats.pedra : mats.metal };
+// Pedaços que voam quando algo é destruído: três formas por facção
+const CHUNK = [0, 1].map(k => [0, 1, 2].map(i => merge(k ? [[P.r(.5 - i * .08, .4, .45), i % 2 ? 'BS' : 'BD'], [P.s(.08, 1), 'LV', .1, .12, 0]] : [[P.b(.55 - i * .1, .18 + i * .06, .4, .04), i % 2 ? 'T' : 'T2'], [P.b(.22, .14, .2, .03), 'DK', .15, .1, .05], [P.b(.2, .02, .03, .01), 'TG', -.1, .1 + i * .03, -.2]])));
+root.FVM = { CHUNK, GEO, VM, mats, U, loading, SUN, skyMat, ground, scenery, terreno, nodeMesh, Particles, GradeShader, lin, merge, P, matOf: t => t ? mats.pedra : mats.metal };
 })(globalThis);

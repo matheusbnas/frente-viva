@@ -11,6 +11,7 @@ Selecione uma unidade e aperte E para entrar nela. Dentro da unidade:
 - **F** liga a lanterna. **N** liga a visão noturna na luneta da Agulha (3).
 - **R** recarrega usando a munição de reserva. O Fuzil nunca acaba. Escopeta, Agulha e Morteiro se repõem em caixas amarelas ou ao chegar perto da Central ou do Quartel. Caixas verdes são kits médicos.
 - As caixas caem de unidades destruídas enquanto alguém luta em primeira ou terceira pessoa, e nas missões elas ficam nos pontos de passagem.
+- **Moto:** a Fábrica treina motos rápidas e baratas, só com minério. Pilotando, W acelera, S freia, Shift dá turbo e o mouse guia e mira. Na Colônia é uma moto blindada; no Basalto é o Rastro, um monociclo de pedra e lava.
 - Em "Controles", no menu, dá para inverter o eixo vertical do mouse e ajustar a sensibilidade.
 
 ## Rodar no seu computador
