@@ -33,6 +33,10 @@ Selecione uma unidade e aperte E para entrar nela. Dentro da unidade:
 - **Moto:** a Fábrica treina motos rápidas e baratas, só com minério. Pilotando, W acelera, S freia, Shift dá turbo e o mouse guia e mira. Na Colônia é uma moto blindada; no Basalto é o Rastro, um monociclo de pedra e lava.
 - Em "Controles", no menu, dá para inverter o eixo vertical do mouse e ajustar a sensibilidade.
 
+**Som de dentro da unidade:** ao assumir, atacar, abater ou perder um aliado, a unidade e a tropa em volta falam. Tanque, moto, caça e Coletor têm motor próprio, e os passos de quem está perto também se ouvem.
+
+**Se você cair numa missão:** a volta acontece em 3 segundos num ponto livre a pelo menos 34 metros do inimigo, com 4 segundos de proteção. Os ataques seguintes chegam andando, e o objetivo mostra quanto falta para a próxima onda.
+
 ## Grupos, conserto e cura
 
 - **Grupos:** Ctrl + 1 a 9 salva a seleção. O número chama o grupo, e dois toques levam a câmera até ele. Shift + número acrescenta a seleção ao grupo. Os grupos aparecem acima do painel e também podem ser clicados.
@@ -54,15 +58,18 @@ Escolha no menu, antes de "Jogar contra o bot". No online vale o mapa de quem cr
 | Mapa | O que muda |
 |---|---|
 | **Vale do Rio** | Deserto, com o rio que enche e inunda a várzea. |
-| **Caldeira** | O rio é de lava: só se atravessa pelas pontes, e na erupção ela queima quem estiver na margem. |
+| **Caldeira** | O rio é de lava: só se atravessa pelas pontes, e a erupção cobre todas e destrói quem estiver nelas ou na margem. |
 | **Geleira** | Neve e lagos congelados, sem rio no meio. |
 | **Pântano** | Lama, musgo e rio que inunda. |
 
 Cada mapa tem 260 por 260 metros. As bases ficam em cantos opostos, e cada lado tem duas expansões de minério e gás.
 
-- **Rio:** corta o mapa na diagonal, entre as duas bases. Raso, ele só atrasa quem atravessa. A cada 3 min 20 s ele enche e inunda toda a várzea, cerca de 19 metros para cada lado: toca uma sirene, você tem 15 segundos para sair do vale, e quem ficar lá se afoga. As tropas sem ordem saem sozinhas; quem estiver trocando tiro fica e corre o risco. As duas pontes ficam sempre secas, e durante a cheia as rotas passam por elas. A barra de cima mostra quanto falta para a próxima cheia. Nas missões o rio fica calmo.
+- **Rio:** corta o mapa na diagonal, entre as duas bases. Raso, ele só atrasa quem atravessa. A cada 3 min 20 s ele enche, inunda a várzea (cerca de 19 metros para cada lado) e passa por cima das pontes. Quem estiver ali no chão morre, de qualquer facção; só o caça passa.
+  - Ao tocar a sirene, restam 10 segundos para terminar de cruzar as pontes. Depois elas fecham, e a água as cobre uns 10 segundos mais tarde.
+  - As tropas saem sozinhas do leito e das pontes. Quem tem ordem de atravessar espera na margem e segue quando a água baixa. Quem estiver trocando tiro no leito fica e corre o risco, e a unidade que você pilota só sai se você sair.
+  - A barra de cima mostra quanto falta. Nas missões o rio fica calmo.
 - **Lagos:** ninguém atravessa a pé, mas o caça passa por cima.
-- **Lava:** queima quem pisa. O Basalto aguenta bem mais que a Colônia. Não dá para construir perto da lava nem no leito do rio.
+- **Lava:** queima quem pisa. O Basalto aguenta bem mais que a Colônia, menos na erupção da Caldeira, que destrói qualquer um. Não dá para construir perto da lava nem no leito do rio.
 
 ## Rodar no seu computador
 
@@ -88,6 +95,23 @@ Pontos importantes:
 - O proxy precisa aceitar WebSocket e repassar `Host` e `X-Forwarded-For`.
 - `HTTPS=1` marca o cookie como seguro. `PROXY=1` lê o IP anotado pelo proxy para limitar tentativas de login. Sem proxy na frente, use `PROXY=0`.
 
+## Banco de dados
+
+SQLite, num arquivo só (`frente-viva.db`, ou o caminho da variável `DB`). Não precisa instalar nem contratar nada: vem com o Node.
+
+| Tabela | Guarda |
+|---|---|
+| `usuarios` | Nome, senha embaralhada (scrypt), vitórias, derrotas e última entrada. |
+| `sessoes` | Quem está conectado, por 7 dias. Só o resumo do código de acesso fica gravado. |
+| `partidas` | Vencedor, perdedor, duração, mapa, facções, abates e se acabou por abandono. |
+| `missoes` | Missões concluídas por conta, quantas vezes e o melhor tempo. |
+| `preferencias` | Mouse, câmera, mapa e facções preferidas. |
+
+- **Migrações:** ao iniciar, o servidor atualiza o banco sozinho e antes guarda uma cópia. Para mudar uma tabela, acrescente um item no fim de `MIGRACOES`, em `banco.js`. Nunca edite os que já foram publicados.
+- **Cópia de segurança:** uma por dia, na pasta `copias` ao lado do banco. Ficam as 7 últimas. Como estão no mesmo disco, baixe uma de vez em quando para outro lugar.
+- **Restaurar:** pare o servidor, apague `frente-viva.db-wal` e `frente-viva.db-shm`, copie o arquivo escolhido por cima de `frente-viva.db` e inicie de novo.
+- **Quando trocar por Postgres:** só se o jogo precisar de mais de um servidor ao mesmo tempo. As salas ficam na memória, então isso também exigiria mudar `server.js`. Os comandos SQL estão todos em `banco.js`.
+
 ## Arquivos
 
 | Arquivo | Função |
@@ -96,14 +120,16 @@ Pontos importantes:
 | `public/mapa.js` | Cenário de cada mapa: chão, lava, água, gelo, plantas e pedras. |
 | `public/terreno.js` | Relevo dos mapas: C compilado para WebAssembly. Gerado, não edite. |
 | `public/modelos.js` | Carrega os modelos prontos de `public/a/modelos0.bin` a `modelos3.bin`, um por facção. |
-| `public/models.js` | Materiais em camadas, céu, partículas e acabamento da imagem. |
+| `public/esqueleto.js` | Ossos e movimento: quem anda, voa ou atira, e como cada um cai. Os pés usam cinemática inversa, para não deslizar. |
+| `public/models.js` | Materiais em camadas, céu, fogo e fumaça, raios de sol e acabamento da imagem. |
 | `modelos/` | Esculturas das unidades e prédios em código: `escultura.js` (ferramenta), `maquinas.js`, `tropa.js` e `facoes.js`. O navegador não lê esta pasta. |
 | `ferramentas/terreno.c` | Erosão, sombra de contato e luz da lava. |
 | `ferramentas/assa.js` | Refina as esculturas e grava os arquivos `.bin`. |
 | `public/game.js` | Câmera, primeira pessoa, efeitos, som e interface. |
 | `public/a/` | Texturas, sons e vozes (`voz/`). |
 | `public/vozes.js` | Índice das falas, gerado por `ferramentas/vozes.py`, onde ficam os textos e timbres. Os efeitos de monstro estão em `ferramentas/criaturas.py`. |
-| `server.js` | Contas, sessões, salas e ranking (SQLite). |
+| `server.js` | Páginas, contas e salas online. |
+| `banco.js` | Banco de dados: tabelas, migrações, consultas e cópias de segurança. |
 
 ## Mudar modelos ou relevo
 
@@ -118,4 +144,4 @@ Texturas: ambientCG (Ground054, Ground103, Rock058, Concrete047A, Metal063, Meta
 
 ## Antes de abrir ao público
 
-Recuperação de senha por e-mail, política de privacidade (LGPD), cópia de segurança do banco e teste de carga.
+Recuperação de senha por e-mail (hoje a conta não tem e-mail), política de privacidade (LGPD), cópia do banco fora do servidor e teste de carga. O jogador já pode trocar a senha e apagar a própria conta no menu, em "Histórico e conta".

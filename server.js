@@ -1,20 +1,15 @@
 /* Frente Viva: servidor online. Contas, salas 1x1 e simulação autoritativa.
    Uso: npm install && npm start  →  http://localhost:3000 */
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), zlib = require('zlib');
-const { promisify } = require('util'), { WebSocketServer } = require('ws'), { DatabaseSync } = require('node:sqlite');
-const { Sim, MAPAS } = require('./public/sim.js');
+const { promisify } = require('util'), { WebSocketServer } = require('ws'), banco = require('./banco.js');
+const { Sim, MAPAS, MISSOES, RACAS } = require('./public/sim.js');
 const PORT = process.env.PORT || 3000, HTTPS = process.env.HTTPS === '1', scrypt = promisify(crypto.scrypt);
 
-const db = new DatabaseSync(process.env.DB || path.join(__dirname, 'frente-viva.db'));
-db.exec(`PRAGMA journal_mode=WAL;
-CREATE TABLE IF NOT EXISTS usuarios(id INTEGER PRIMARY KEY, nome TEXT UNIQUE COLLATE NOCASE NOT NULL, hash TEXT NOT NULL, v INT DEFAULT 0, d INT DEFAULT 0, criado TEXT DEFAULT CURRENT_TIMESTAMP);
-CREATE TABLE IF NOT EXISTS sessoes(token TEXT PRIMARY KEY, uid INT NOT NULL, expira INT NOT NULL);
-CREATE TABLE IF NOT EXISTS partidas(id INTEGER PRIMARY KEY, vencedor INT, perdedor INT, segundos INT, em TEXT DEFAULT CURRENT_TIMESTAMP);`);
-const q = s => db.prepare(s), sha = t => crypto.createHash('sha256').update(t).digest('hex');
+const db = banco.abre(process.env.DB || path.join(__dirname, 'frente-viva.db')), sha = t => crypto.createHash('sha256').update(t).digest('hex');
 const DUMMY = crypto.randomBytes(16).toString('hex') + ':' + crypto.randomBytes(64).toString('hex');
 async function hash(p, salt = crypto.randomBytes(16).toString('hex')) { return salt + ':' + (await scrypt(p, salt, 64)).toString('hex'); }
 async function check(p, h) { return crypto.timingSafeEqual(Buffer.from(await hash(p, h.split(':')[0])), Buffer.from(h)); }
-function userOf(req) { const m = /(?:^|;\s*)fv=([a-f0-9]{64})/.exec(req.headers.cookie || ''); return m && q('SELECT u.id,u.nome,u.v,u.d FROM sessoes s JOIN usuarios u ON u.id=s.uid WHERE s.token=? AND s.expira>?').get(sha(m[1]), Date.now()); }
+const tokenDe = req => { const m = /(?:^|;\s*)fv=([a-f0-9]{64})/.exec(req.headers.cookie || ''); return m && sha(m[1]); }, userOf = req => { const t = tokenDe(req); return t && db.quem(t); };
 
 // Limite de tentativas por IP. Com PROXY=1, usa o último endereço de X-Forwarded-For, que é o anotado pelo proxy da hospedagem.
 const ipOf = req => process.env.PROXY === '1' ? (req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress : req.socket.remoteAddress;
@@ -26,6 +21,8 @@ const sameOrigin = req => { try { return new URL(req.headers.origin).host === re
 const MIME = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', jpg: 'image/jpeg', mp3: 'audio/mpeg', bin: 'application/octet-stream' }, FILES = {};
 (function carrega(dir, url) { for (const f of fs.readdirSync(dir, { withFileTypes: true })) { const p = path.join(dir, f.name), u = url + f.name, ext = f.name.split('.').pop(); if (f.isDirectory()) carrega(p, u + '/'); else if (MIME[ext]) { let d = fs.readFileSync(p); if (u === '/index.html') d = Buffer.from(d.toString().replace('<html ', '<html data-online="1" ')); const texto = ext === 'js' || ext === 'html' || ext === 'bin'; FILES[u] = { d, z: texto && zlib.gzipSync(d), t: MIME[ext], e: '"' + crypto.createHash('sha1').update(d).digest('hex').slice(0, 16) + '"' }; } } })(path.join(__dirname, 'public'), '/');
 FILES['/'] = FILES['/index.html'];
+// Só guarda preferências conhecidas, dentro dos limites
+const limpa = p => { const o = {}, n = (v, a, b) => Number.isInteger(v) && v >= a && v < b; if (Number.isFinite(p.sens)) o.sens = Math.min(5, Math.max(.05, p.sens)); if (typeof p.inv === 'boolean') o.inv = p.inv; if (typeof p.terceira === 'boolean') o.terceira = p.terceira; if (n(p.mapa, 0, MAPAS.length)) o.mapa = p.mapa; if (Array.isArray(p.faccoes) && p.faccoes.length === 2 && p.faccoes.every(k => n(k, 0, RACAS.length)) && p.faccoes[0] !== p.faccoes[1]) o.faccoes = p.faccoes; return o; };
 const body = req => new Promise((ok, no) => { let b = ''; req.on('data', c => { b += c; if (b.length > 2000) { no(new Error('grande')); req.destroy(); } }); req.on('end', () => { try { ok(JSON.parse(b || '{}')); } catch (e) { no(e); } }); req.on('error', no); });
 const server = http.createServer(async (req, res) => {
   const url = req.url.split('?')[0], json = (c, o, h = {}) => { res.writeHead(c, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...h }); res.end(JSON.stringify(o)); };
@@ -36,19 +33,32 @@ const server = http.createServer(async (req, res) => {
       const f = FILES[url], h = { 'Content-Type': f.t, ETag: f.e, 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Cache-Control': url.startsWith('/a/') ? 'public, max-age=86400' : 'no-cache' }; if (req.headers['if-none-match'] === f.e) { res.writeHead(304, h); return res.end(); }
       const z = f.z && /gzip/.test(req.headers['accept-encoding'] || ''); if (z) h['Content-Encoding'] = 'gzip'; h.Vary = 'Accept-Encoding'; res.writeHead(200, h); return res.end(req.method === 'HEAD' ? undefined : z ? f.z : f.d);
     }
-    if (url === '/api/me') return json(200, { user: userOf(req) || null, ranking: q('SELECT nome,v FROM usuarios WHERE v>0 ORDER BY v DESC, d ASC LIMIT 5').all() });
+    if (url === '/api/me') return json(200, { user: userOf(req) || null, ranking: db.ranking() });
+    if (url === '/api/perfil') { const u = userOf(req); return u ? json(200, { missoes: db.missoes(u.id), preferencias: db.preferencias(u.id), partidas: db.historico(u.id) }) : json(401, { erro: 'Entre na sua conta' }); }
     if (req.method === 'POST' && url.startsWith('/api/')) {
       if (!sameOrigin(req)) return json(403, { erro: 'Origem inválida' });
-      if (url === '/api/logout') { const m = /fv=([a-f0-9]{64})/.exec(req.headers.cookie || ''); if (m) q('DELETE FROM sessoes WHERE token=?').run(sha(m[1])); return json(200, {}, cookie('', 0)); }
+      if (url === '/api/logout') { const t = tokenDe(req); if (t) db.sai(t); return json(200, {}, cookie('', 0)); }
+      if (['/api/missao', '/api/preferencias', '/api/senha', '/api/apagar'].includes(url)) {
+        const u = userOf(req); if (!u) return json(401, { erro: 'Entre na sua conta' }); const b = await body(req);
+        if (url === '/api/missao') { // { feitas: [..] } junta o progresso do navegador; { missao, segundos } registra uma vitória
+          const ok = m => Number.isInteger(m) && m >= 0 && m < MISSOES.length; if (Array.isArray(b.feitas)) db.junta(u.id, b.feitas.filter(ok)); else if (ok(b.missao)) db.concluiu(u.id, b.missao, Number.isFinite(b.segundos) ? Math.min(86400, Math.max(1, b.segundos | 0)) : null); else return json(400, { erro: 'Dados inválidos' });
+          return json(200, { missoes: db.missoes(u.id) });
+        }
+        if (url === '/api/preferencias') { db.prefere(u.id, limpa(b)); return json(200, {}); }
+        if (limited(ipOf(req))) return json(429, { erro: 'Muitas tentativas. Aguarde alguns minutos.' });
+        if (typeof b.senha !== 'string' || b.senha.length > 100 || !await check(b.senha, db.senha(u.id) || DUMMY)) return json(401, { erro: 'Senha atual incorreta' });
+        if (url === '/api/apagar') { if (playing.has(u.id)) return json(409, { erro: 'Termine a partida antes de apagar a conta' }); db.apaga(u.id); for (const w of wss.clients) if (w.user.id === u.id) w.close(); return json(200, {}, cookie('', 0)); }
+        if (typeof b.nova !== 'string' || b.nova.length < 8 || b.nova.length > 100) return json(400, { erro: 'A senha precisa de pelo menos 8 caracteres' }); db.trocaSenha(u.id, await hash(b.nova), tokenDe(req)); return json(200, {});
+      }
       if (url === '/api/login' || url === '/api/register') {
         if (limited(ipOf(req))) return json(429, { erro: 'Muitas tentativas. Aguarde alguns minutos.' });
         const { nome, senha } = await body(req); let uid;
         if (typeof nome !== 'string' || typeof senha !== 'string' || senha.length > 100) return json(400, { erro: 'Dados inválidos' });
         if (url === '/api/register') {
           if (!/^[\p{L}\d_]{3,16}$/u.test(nome)) return json(400, { erro: 'Usuário: 3 a 16 letras, números ou _' }); if (senha.length < 8) return json(400, { erro: 'A senha precisa de pelo menos 8 caracteres' });
-          const h = await hash(senha); try { uid = Number(q('INSERT INTO usuarios(nome,hash) VALUES(?,?)').run(nome, h).lastInsertRowid); } catch { return json(409, { erro: 'Esse usuário já existe' }); }
-        } else { const u = q('SELECT id,hash FROM usuarios WHERE nome=?').get(nome), ok = await check(senha, u ? u.hash : DUMMY); if (!u || !ok) return json(401, { erro: 'Usuário ou senha incorretos' }); uid = u.id; }
-        const t = crypto.randomBytes(32).toString('hex'); q('DELETE FROM sessoes WHERE expira<?').run(Date.now()); q('INSERT INTO sessoes VALUES(?,?,?)').run(sha(t), uid, Date.now() + 7 * 864e5);
+          const h = await hash(senha); try { uid = db.cria(nome, h); } catch { return json(409, { erro: 'Esse usuário já existe' }); }
+        } else { const u = db.porNome(nome), ok = await check(senha, u ? u.hash : DUMMY); if (!u || !ok) return json(401, { erro: 'Usuário ou senha incorretos' }); uid = u.id; }
+        const t = crypto.randomBytes(32).toString('hex'); db.entra(sha(t), uid, 7);
         return json(200, {}, cookie(t, 7 * 86400));
       }
     }
@@ -70,10 +80,13 @@ class Room {
   loop() {
     const now = performance.now(); this.acc = Math.min(this.acc + (now - this.last) / 1000, .25); this.last = now;
     while (this.acc >= .05) { this.acc -= .05; this.S.step(.05); this.n++;
-      this.p.forEach((p, t) => { if (p.gone && Date.now() - p.gone > 45e3 && !this.S.over) this.S.over = { win: 1 - t }; });
+      this.p.forEach((p, t) => { if (p.gone && Date.now() - p.gone > 45e3 && !this.S.over) { this.S.over = { win: 1 - t }; this.motivo = 'abandono'; } });
       if (this.n % 2 === 0 || this.S.over) { this.p.forEach((p, t) => send(p.ws, { k: 'snap', s: this.S.snap(t) })); this.S.ev = []; } if (this.S.over) return this.end(); }
   }
-  end() { clearInterval(this.timer); const w = this.p[this.S.over.win].u.id, l = this.p[1 - this.S.over.win].u.id; for (const p of this.p) { playing.delete(p.u.id); if (p.ws) p.ws.room = null; } q('UPDATE usuarios SET v=v+1 WHERE id=?').run(w); q('UPDATE usuarios SET d=d+1 WHERE id=?').run(l); q('INSERT INTO partidas(vencedor,perdedor,segundos) VALUES(?,?,?)').run(w, l, this.S.time | 0); }
+  end() {
+    clearInterval(this.timer); const w = this.S.over.win, S = this.S; for (const p of this.p) { playing.delete(p.u.id); if (p.ws) p.ws.room = null; }
+    try { db.partida({ vencedor: this.p[w].u.id, perdedor: this.p[1 - w].u.id, segundos: S.time | 0, mapa: S.M.id, faccoes: [S.raca[w], S.raca[1 - w]], abates: [S.stats[w].k, S.stats[1 - w].k], motivo: this.motivo || 'base destruída' }); } catch (e) { console.error('Partida não gravada:', e.message); }
+  }
 }
 const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
 server.on('upgrade', (req, sock, head) => {
@@ -98,4 +111,4 @@ setInterval(() => { for (const w of wss.clients) { if (!w.alive) { w.terminate()
 server.listen(PORT, () => console.log(`Frente Viva em http://localhost:${PORT}`));
 
 // Encerramento limpo em novos deploys
-for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { for (const w of wss.clients) w.close(1012); server.close(); setTimeout(() => { db.close(); process.exit(0); }, 400); });
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { for (const w of wss.clients) w.close(1012); server.close(); setTimeout(() => { db.fecha(); process.exit(0); }, 400); });

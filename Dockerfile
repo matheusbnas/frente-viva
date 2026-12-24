@@ -3,7 +3,7 @@ RUN apk add --no-cache su-exec
 WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev
-COPY server.js ./
+COPY server.js banco.js ./
 COPY public ./public
 ENV DB=/dados/frente-viva.db HTTPS=1 PROXY=1
 EXPOSE 3000

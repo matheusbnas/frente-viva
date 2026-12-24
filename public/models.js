@@ -47,7 +47,9 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
 #endif`;
 
 // ── Materiais ──
-const U = { uT: { value: 0 }, tN: { value: noiseT }, tP: { value: panelT }, tS: { value: null }, tW: { value: null }, tM: { value: photo('metal') }, uAg: { value: -9 }, uMo: { value: -9 }, uLv: { value: -9 }, uTp: { value: new THREE.Vector4(.30, .195, .12, .8) }, aC: { value: null }, aN: { value: null }, dC: { value: null }, dN: { value: null }, rC: { value: photo('rocha_c') }, rN: { value: photo('rocha_n') }, fC: { value: photo('piso_c') }, fN: { value: photo('piso_n') } };
+// Sombra das nuvens: tapa o sol, não pinta o chão. Passa igual por cima do terreno, das rochas, dos prédios e da tropa.
+const NUVEM = w => THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalDirectLightIrradiance( directionalLight, geometry, directLight );', m => m + '\n\t\tdirectLight.color*=1.-.52*smoothstep(.44,.7,texture2D(tN,' + w + '*.0045+vec2(uT*.0035,uT*.002)).r);');
+const U = { uT: { value: 0 }, tN: { value: noiseT }, tP: { value: panelT }, tS: { value: null }, tW: { value: null }, tM: { value: photo('metal') }, uAg: { value: -9 }, uMo: { value: -9 }, uLv: { value: -9 }, uCr: { value: 0 }, uTp: { value: new THREE.Vector4(.30, .195, .12, .8) }, aC: { value: null }, aN: { value: null }, dC: { value: null }, dN: { value: null }, rC: { value: photo('rocha_c') }, rN: { value: photo('rocha_n') }, fC: { value: photo('piso_c') }, fN: { value: photo('piso_n') } };
 const BUMP = `vec3 fvB(vec3 n,float h,float k){vec3 p=-vViewPosition;vec3 dx=dFdx(p),dy=dFdy(p);vec3 a=cross(dy,n),b=cross(n,dx);float d=dot(dx,a);d*=gl_FrontFacing?1.:-1.;vec3 g=sign(d)*(dFdx(h)*a+dFdy(h)*b)*k;return normalize(abs(d)*n-g);}
 vec3 fvT(sampler2D t,vec3 p,vec3 n){vec3 w=pow(abs(n),vec3(5.));w/=w.x+w.y+w.z;return texture2D(t,p.zy).rgb*w.x+texture2D(t,p.xz).rgb*w.y+texture2D(t,p.xy).rgb*w.z;}`;
 // O contorno (fvRim) pinta a borda das unidades com a cor da facção para destacar a silhueta vista de cima
@@ -56,8 +58,12 @@ function makeMat(kind) { // 'metal', 'pedra' (Basalto) e 'rocha' (cenário)
   m.customProgramCacheKey = () => 'fv' + kind;
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aMat;attribute vec3 aDet;varying vec4 vMat;varying vec3 vOP,vON,vDe,vWp;').replace('#include <begin_vertex>', `#include <begin_vertex>\nvMat=aMat;vOP=position;vON=normal;vDe=aDet;vec4 wq=vec4(position,1.);\n#ifdef USE_INSTANCING\nwq=instanceMatrix*wq;\n#endif\nvWp=(modelMatrix*wq).xyz;`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vMat;varying vec3 vOP,vON,vDe,vWp;uniform mat3 normalMatrix;uniform float uT;uniform vec4 uTp;uniform sampler2D tN,tH,${metal ? 'tP,tM' : 'rC,rN'};`)
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aMat;attribute vec3 aDet;varying vec4 vMat;varying vec3 vOP,vON,vDe,vWp;\n#ifdef USE_SKINNING\nvarying mat3 vSk;\n#endif').replace('#include <begin_vertex>', `#include <begin_vertex>\n#ifdef USE_SKINNING\nvSk=mat3(skinMatrix);\n#endif\nvMat=aMat;vOP=position;vON=normal;vDe=aDet;vec4 wq=vec4(position,1.);\n#ifdef USE_INSTANCING\nwq=instanceMatrix*wq;\n#endif\nvWp=(modelMatrix*wq).xyz;`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vMat;varying vec3 vOP,vON,vDe,vWp;
+#ifdef USE_SKINNING
+varying mat3 vSk;
+#endif
+uniform mat3 normalMatrix;uniform float uT;uniform vec4 uTp;uniform sampler2D tN,tH,${metal ? 'tP,tM' : 'rC,rN'};`)
       .replace('void main() {', BUMP + `
 vec3 fvN(sampler2D t,vec3 p,vec3 n,float k,out float ro){vec3 w=pow(abs(n),vec3(5.));w/=w.x+w.y+w.z;vec3 x=texture2D(t,p.zy).rgb,y=texture2D(t,p.xz).rgb,z=texture2D(t,p.xy).rgb;ro=x.b*w.x+y.b*w.y+z.b*w.z;x=x*2.-1.;y=y*2.-1.;z=z*2.-1.;return normalize(n+k*(w.x*vec3(0.,x.y,x.x)+w.y*vec3(y.x,0.,-y.y)+w.z*vec3(z.x,z.y,0.)));}
 void main() {`)
@@ -79,8 +85,8 @@ void main() {`)
           ${rocha ? 'float band=fvT(tN,vec3(vOP.x*.008,vOP.y*.13+nz.r*.12,vOP.z*.008),vec3(1.,0.,0.)).r;diffuseColor.rgb*=.68+band*.65;diffuseColor.rgb=mix(diffuseColor.rgb,uTp.rgb*(.5+.6*min(L,1.1)),smoothstep(.95-.55*uTp.a,.95,nObj.y+(nz.r-.5)*.3)*min(1.,uTp.a*1.1));' : ''}`}
         diffuseColor.rgb*=mix(1.,.35+.65*ao,1.-lit);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(vMat.y+fvR,.1,1.);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=fvM;')
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${metal ? 'normal=fvB(normal,fvH,1.-lit);' : 'normal=normalize(normalMatrix*nObj)*(gl_FrontFacing?1.:-1.);'}`)
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse*=ao;reflectedLight.indirectSpecular*=ao*ao;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${metal ? 'normal=fvB(normal,fvH,1.-lit);' : '\n#ifdef USE_SKINNING\nnObj=vSk*nObj;\n#endif\nnormal=normalize(normalMatrix*nObj)*(gl_FrontFacing?1.:-1.);'}`)
+      .replace('#include <lights_fragment_begin>', NUVEM('vWp.xz')).replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse*=ao;reflectedLight.indirectSpecular*=ao*ao;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         { /* luz da lava próxima, calculada em terreno.c: vem de baixo e some com a altura */ float lz=texture2D(tH,(vWp.xz+140.)/280.).a;vec3 nw=normalize((vec4(normal,0.)*viewMatrix).xyz);totalEmissiveRadiance+=(diffuseColor.rgb*2.6+.02)*lz*lz*4.*vec3(1.,.26,.045)*(.55-.45*nw.y)*exp(-max(vWp.y,0.)*.22)*ao*step(max(abs(vWp.x),abs(vWp.z)),139.);}
         totalEmissiveRadiance+=diffuseColor.rgb*vMat.z*(.92+.08*sin(uT*3.+vOP.y*2.));
@@ -90,6 +96,8 @@ void main() {`)
   }; return m;
 }
 const mats = { metal: makeMat('metal'), pedra: makeMat('pedra'), rocha: makeMat('rocha'), pele: makeMat('pele'), louca: makeMat('louca') };
+// S: com ossos; Q: máquina queimada; SM: criatura caída, com as luzes apagadas
+for (const n of ['metal', 'pedra', 'pele', 'louca']) { mats[n + 'S'] = makeMat(n); mats[n + 'S'].skinning = true; mats[n + 'Q'] = makeMat(n); mats[n + 'Q'].color.setScalar(.16); mats[n + 'SM'] = makeMat(n); mats[n + 'SM'].skinning = true; mats[n + 'SM'].color.setScalar(.42); }
 
 // ── Geometria ──
 function fromTris(t) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(t, 3)); g.computeVertexNormals(); return g; }
@@ -191,10 +199,50 @@ class Particles {
   emit(o) { const p = this.p[this.i = (this.i + 1) % this.n]; Object.assign(p, { vx: 0, vy: 0, vz: 0, g: 0, f: 0, o: 1, r: Math.random() * 6, w: (Math.random() - .5) * 2 }, o); p.L = p.l; p.d = o.d || o.c; }
   step(dt) { let k = 0; for (const p of this.p) { if (p.l <= 0) continue; p.l -= dt; if (p.l <= 0) continue; const q = 1 - p.l / p.L, e = Math.exp(-p.f * dt); p.vx *= e; p.vz *= e; p.vy = p.vy * e - p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (p.y < .05 && p.g > 0) { p.y = .05; p.vy *= -.3; p.vx *= .6; p.vz *= .6; } p.r += p.w * dt; this.A.set([p.x, p.y, p.z], k * 3); this.B.set([p.c[0] + (p.d[0] - p.c[0]) * q, p.c[1] + (p.d[1] - p.c[1]) * q, p.c[2] + (p.d[2] - p.c[2]) * q, p.o * (this.add ? 1 - q : Math.min(1, q * 8) * (1 - q))], k * 4); this.D.set([p.a + (p.b - p.a) * Math.sqrt(q), p.r], k * 2); k++; } this.g.setDrawRange(0, k); for (const n in this.g.attributes) this.g.attributes[n].needsUpdate = true; }
 }
+// ── Bolas de fogo: cada partícula nasce em brasa, é roída pelo ruído, esfria e termina como fumaça iluminada pelo sol ──
+class Bolas {
+  constructor(n) {
+    this.n = n; this.i = 0; this.p = Array.from({ length: n }, () => ({ l: 0 })); const g = this.g = new THREE.BufferGeometry(), a = (k, s) => { const A = new THREE.BufferAttribute(new Float32Array(n * s), s); A.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, A); return A.array; };
+    this.A = a('position', 3); this.B = a('aB', 4); this.C = a('aC', 4); this.F = a('aF', 3);
+    this.m = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { tN: { value: noiseT }, h: { value: 800 }, sol: { value: V(0, 1, 0) }, cs: { value: V(2.4, 1.9, 1.4) }, ca: { value: V(.5, .5, .55) } },
+      vertexShader: 'attribute vec4 aB,aC;attribute vec3 aF;varying vec4 b,c;varying vec3 f;varying float px;uniform float h;void main(){b=aB;c=aC;f=aF;vec4 m=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;px=min(aB.x*h*projectionMatrix[1][1]*.5/max(.1,-m.z),h*.9);gl_PointSize=px;c.a*=smoothstep(.3,2.2,-m.z);}',
+      // b: tamanho, idade 0-1, semente, calor; c: cor da fumaça e opacidade; f: cor do fogo
+      fragmentShader: `uniform sampler2D tN;uniform vec3 sol,cs,ca;varying vec4 b,c;varying vec3 f;
+        void main(){vec2 p=gl_PointCoord*2.-1.;p.y=-p.y;float s=sin(b.z*7.),k=cos(b.z*7.);vec2 q=vec2(p.x*k-p.y*s,p.x*s+p.y*k)*.16+b.z*vec2(.37,.71);float d=length(p);if(d>1.)discard;
+        float e=b.y*.05;vec3 a1=texture2D(tN,q+vec2(0.,-e)).rgb,a2=texture2D(tN,q*2.3+a1.rg*.09+vec2(.3,-e*2.2)).rgb;float n=a1.r*.62+a2.r*.38,r=(n-.5)*2.1;
+        float den=smoothstep(.0,.42,(1.-d)*1.25+r*.75-.12-b.y*b.y*.55);if(den<.01)discard;
+        vec2 gr=vec2(texture2D(tN,q+vec2(.013,-e)).r-a1.r,texture2D(tN,q+vec2(0.,.013-e)).r-a1.r);gr=vec2(gr.x*k+gr.y*s,-gr.x*s+gr.y*k);vec3 N=normalize(vec3(p-gr*9.,sqrt(max(.0,1.-d*d))*.9+.1));
+        float lu=clamp(dot(N,sol)*.6+.4,0.,1.);vec3 fum=c.rgb*(ca+cs*lu*lu)*(.55+.6*n);
+        float t=b.w*(1.25-d*.55)+r*.42*b.w-b.y*b.w*.35;t=clamp(t,0.,1.6);float qn=smoothstep(.2,.8,n+gr.y*1.5);vec3 fo=f*(t*t*(.18+.75*qn))+f.rgb*vec3(.5,.8,1.2)*smoothstep(.85,1.5,t)*qn;fo.gb*=mix(vec2(.4,.15),vec2(1.),smoothstep(.12,.8,t));
+        float qf=smoothstep(.1,.6,t),A=den*mix(c.a,min(1.,c.a*1.7),qf);gl_FragColor=vec4((fum*(1.-qf*.85)+fo)*A,A);}` })); this.m.frustumCulled = false; this.m.renderOrder = 2;
+  }
+  // o: x y z, v velocidade, l vida, a e b tamanho, q calor inicial, e quanto o calor dura (fração da vida), c fumaça, f cor do fogo, o opacidade, s sobe, k arrasto
+  emit(o) { const p = this.p[this.i = (this.i + 1) % this.n]; Object.assign(p, { vx: 0, vy: 0, vz: 0, q: 0, e: .4, s: 0, k: 1.2, o: .8, c: [.05, .045, .045], f: [5, 2, .5], r: Math.random() }, o); p.L = p.l; }
+  step(dt) { let k = 0; const { A, B, C, F } = this; for (const p of this.p) { if (p.l <= 0) continue; p.l -= dt; if (p.l <= 0) continue; const q = 1 - p.l / p.L, e = Math.exp(-p.k * dt); p.vx *= e; p.vz *= e; p.vy = p.vy * e + p.s * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (p.y < .1) { p.y = .1; p.vy = Math.abs(p.vy) * .3; }
+      A[k * 3] = p.x; A[k * 3 + 1] = p.y; A[k * 3 + 2] = p.z; B[k * 4] = p.a + (p.b - p.a) * (1 - (1 - q) ** 2.4); B[k * 4 + 1] = q; B[k * 4 + 2] = p.r; B[k * 4 + 3] = p.q * Math.max(0, 1 - q / p.e) ** .8; C[k * 4] = p.c[0]; C[k * 4 + 1] = p.c[1]; C[k * 4 + 2] = p.c[2]; C[k * 4 + 3] = p.o * Math.min(1, q * 14) * (1 - q) ** .7; F[k * 3] = p.f[0]; F[k * 3 + 1] = p.f[1]; F[k * 3 + 2] = p.f[2]; k++; }
+    this.g.setDrawRange(0, k); this.m.visible = k > 0; for (const n in this.g.attributes) this.g.attributes[n].needsUpdate = true; }
+}
+// ── Faíscas riscadas: tiras finas esticadas na direção do voo, que quicam no chão ──
+class Riscos {
+  constructor(n) {
+    this.n = n; this.i = 0; this.p = Array.from({ length: n }, () => ({ l: 0 })); const g = this.g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
+    const a = (k, s) => { const A = new THREE.InstancedBufferAttribute(new Float32Array(n * s), s); A.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, A); return A.array; }; this.A = a('iP', 3); this.B = a('iV', 4); this.C = a('iC', 3);
+    this.m = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, vertexShader: 'attribute vec3 iP,iC;attribute vec4 iV;varying vec3 c;varying vec2 u;void main(){c=iC;u=position.xy;vec3 a=(viewMatrix*vec4(iP,1.)).xyz,b=(viewMatrix*vec4(iP-iV.xyz,1.)).xyz;vec3 d=b-a;vec2 s=normalize(vec2(-d.y,d.x)+1e-5);vec3 p=mix(a,b,position.y);p.xy+=s*position.x*max(iV.w,-p.z*.0011);gl_Position=projectionMatrix*vec4(p,1.);}', fragmentShader: 'varying vec3 c;varying vec2 u;void main(){gl_FragColor=vec4(c*(1.-u.y)*(1.-u.x*u.x),1.);}' })); this.m.frustumCulled = false; this.m.renderOrder = 3;
+  }
+  emit(x, y, z, vx, vy, vz, l, w, c) { const p = this.p[this.i = (this.i + 1) % this.n]; p.x = x; p.y = y; p.z = z; p.vx = vx; p.vy = vy; p.vz = vz; p.l = p.L = l; p.w = w; p.c = c; }
+  step(dt) { let k = 0; const { A, B, C } = this; for (const p of this.p) { if (p.l <= 0) continue; p.l -= dt; if (p.l <= 0) continue; const e = Math.exp(-.9 * dt); p.vx *= e; p.vz *= e; p.vy = p.vy * e - 15 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (p.y < .06 && p.vy < 0) { p.y = .06; p.vy *= -.38; p.vx *= .6; p.vz *= .6; } const q = p.l / p.L; A[k * 3] = p.x; A[k * 3 + 1] = p.y; A[k * 3 + 2] = p.z; B[k * 4] = p.vx * .045; B[k * 4 + 1] = p.vy * .045; B[k * 4 + 2] = p.vz * .045; B[k * 4 + 3] = p.w; const f = q * (2 - q); C[k * 3] = p.c[0] * f; C[k * 3 + 1] = p.c[1] * f * (.35 + .65 * q); C[k * 3 + 2] = p.c[2] * f * q; k++; }
+    this.g.instanceCount = k; this.m.visible = k > 0; for (const n of ['iP', 'iV', 'iC']) this.g.attributes[n].needsUpdate = true; }
+}
+// Raios de sol: o brilho do céu escorre para longe do sol e é cortado por rochas, prédios e tropa
+const RaiosShader = { uniforms: { tDiffuse: { value: null }, sol: { value: new THREE.Vector3() }, forca: { value: 0 }, cor: { value: V(1, .72, .42) } }, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader: `varying vec2 v;uniform sampler2D tDiffuse;uniform vec3 sol,cor;uniform float forca;
+  void main(){vec4 c=texture2D(tDiffuse,v);vec2 d=(sol.xy-v)/26.;float j=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5),w=1.,s=0.;vec2 p=v+d*j;
+   for(int i=0;i<26;i++){vec2 e=smoothstep(vec2(0.),vec2(.04),p)*smoothstep(vec2(1.),vec2(.96),p);float l=dot(texture2D(tDiffuse,p).rgb,vec3(.33));vec2 q=(p-sol.xy)*vec2(sol.z,1.);s+=smoothstep(.55,1.5,l)*e.x*e.y*w*exp(-dot(q,q)*5.);w*=.95;p+=d;}
+   gl_FragColor=vec4(c.rgb+cor*s*forca/26.,c.a);}` };
 // Etapa final: curva de tom, vinheta e conversão para a tela
 const GradeShader = { uniforms: { tDiffuse: { value: null }, uT: { value: 0 }, hurt: { value: 0 }, nv: { value: 0 }, px: { value: new THREE.Vector2(0, 0) } }, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader: `uniform sampler2D tDiffuse;uniform float uT,hurt,nv;uniform vec2 px;varying vec2 v;vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
   void main(){vec3 c=texture2D(tDiffuse,v).rgb*1.18;c=mix(c,vec3(.22,1.,.38)*pow(dot(c,vec3(.3,.59,.11))*9.,.7)*.5,nv);vec2 p=v-.5;float d=dot(p,p);c*=1.-d*.75;c=aces(c);if(px.x>0.){float vg=1.18*(1.-d*.75);vec3 m=aces(texture2D(tDiffuse,v+vec2(px.x,0.)).rgb*vg)+aces(texture2D(tDiffuse,v-vec2(px.x,0.)).rgb*vg)+aces(texture2D(tDiffuse,v+vec2(0.,px.y)).rgb*vg)+aces(texture2D(tDiffuse,v-vec2(0.,px.y)).rgb*vg);c=max(c+clamp((c-m*.25)*.6,-.07,.07)*(1.-nv),0.);}float l=dot(c,vec3(.3,.59,.11));c=mix(vec3(l),c,1.02);c=mix(c*vec3(.96,1.01,1.04),c*vec3(1.02,1.,.97),smoothstep(.1,.7,l));c=pow(max(c,0.),vec3(1./2.2));c+=(fract(sin(dot(v+fract(uT),vec2(12.9898,78.233)))*43758.5)-.5)*(.022+nv*.13);c*=1.-nv*.07*step(.5,fract(v.y*220.));c=mix(c,vec3(.7,.06,.02),hurt*smoothstep(.12,.5,d));gl_FragColor=vec4(c,1.);}` };
 loading.onLoad = () => { loading.pronto = true; }; // as texturas podem acabar antes de game.js começar a escutar
-root.FVM = { C, mx, ringOf, GEO: {}, VM: {}, CHUNK: [], mats, U, loading, SUN, skyMat, nodeMesh, H: { noise, fbm, rnd, clamp, V, boulder, foto: photo, BUMP }, Particles, GradeShader, lin, merge, P, matOf: t => [mats.metal, mats.pedra, mats.pele, mats.louca][t] };
+root.FVM = { C, mx, ringOf, GEO: {}, VM: {}, CHUNK: [], mats, U, loading, SUN, skyMat, nodeMesh, H: { noise, fbm, rnd, clamp, V, boulder, foto: photo, BUMP }, Particles, Bolas, Riscos, RaiosShader, NUVEM, GradeShader, lin, merge, P, matOf: t => [mats.metal, mats.pedra, mats.pele, mats.louca][t] };
 })(globalThis);

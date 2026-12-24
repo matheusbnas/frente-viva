@@ -65,12 +65,14 @@ const hyp = Math.hypot;
 
 // ───────── Terreno vivo: rio que enche, lagos e poças de lava ─────────
 // Onde há rio, ele corta o mapa na diagonal, entre as bases, com curvas simétricas. Quase sempre é raso e só atrasa quem atravessa.
-// A cada 200 s ele enche: 15 s de alarme, a água sobe e afoga quem ficar no leito. As pontes ficam sempre secas.
-// No vulcão o rio é de lava: não dá para atravessar fora das pontes, e a cheia é uma erupção.
-const q2 = Math.SQRT1_2, RIO_PASSO = 4, RIO_S0 = -200, RIO_CALMO = 4, RIO_CHEIO = 19, RIO_CICLO = 200;
+// A cada 200 s ele enche: 15 s de alarme, a água sobe, cobre a várzea e passa por cima das pontes. Quem estiver no chão morre; o caça passa.
+// As pontes ainda servem nos primeiros 10 s do alarme (RIO_FECHA). Depois as tropas esperam na margem até baixar.
+// No vulcão o rio é de lava: não dá para atravessar fora das pontes, e a cheia é uma erupção, que nem o Basalto aguenta.
+const q2 = Math.SQRT1_2, RIO_PASSO = 4, RIO_S0 = -200, RIO_CALMO = 4, RIO_CHEIO = 19, RIO_CICLO = 200, RIO_FECHA = 160, RIO_COBRE = .8; // RIO_COBRE: nível em que a água passa por cima da ponte
 // Nível de 0 (raso) a 1 (cheia). Nas missões o rio fica calmo.
 const rioNivel = (t, calmo) => { if (calmo) return 0; const p = t % RIO_CICLO; return p < 150 ? 0 : p < 165 ? (p - 150) / 15 * .35 : p < 172 ? .35 + (p - 165) / 7 * .65 : p < 190 ? 1 : (RIO_CICLO - p) / 10; };
-const rioPerigo = (t, calmo) => { const p = t % RIO_CICLO; return !calmo && p >= 150 && p < 196; };
+// 0 livre, 1 alarme (só as pontes servem), 2 tudo fechado
+const rioPerigo = (t, calmo) => { const p = t % RIO_CICLO; return calmo || p < 150 || p >= 196 ? 0 : p < RIO_FECHA ? 1 : 2; };
 const rioLargura = n => RIO_CALMO + (RIO_CHEIO - RIO_CALMO) * n;
 // Grade de caminhos: o que é fixo (rochas, lagos, lava) e o leito inteiro, que só fecha durante a cheia.
 const marca = (g, x, z, r) => {
@@ -82,11 +84,11 @@ const marca = (g, x, z, r) => {
 // Escreva só o lado da base 0 (canto esquerdo de baixo): o outro lado é espelhado. Cada item é [x, z, raio].
 // Lagos bloqueiam quem anda no chão. Lava queima; o Basalto aguenta mais. rio: amp e onda desenham as curvas, pontes são posições ao longo dele.
 const MAPAS = [
-  { id: 'vale', nome: 'Vale do Rio', txt: 'Deserto com um rio que enche. Duas pontes secas.', base: [-95, 95], rio: { amp: 14, onda: 28, pontes: [70, -70] },
+  { id: 'vale', nome: 'Vale do Rio', txt: 'Deserto com um rio que enche e cobre as duas pontes.', base: [-95, 95], rio: { amp: 14, onda: 28, pontes: [70, -70] },
     rochas: [[-49.5, 26.4, 4], [-26.4, 62.7, 4.5], [-72.6, -23.1, 5], [-13.2, 105.6, 4], [-108.9, 36.3, 5], [-39.6, 95.7, 2.5], [-62.7, 56.1, 2], [-122, 72, 6], [-62, 126, 5], [-84, 48, 4], [-20, 122, 5], [-128, -70, 6], [-45, 80, 3],
       [-100, -12, 5], [-49, -81, 4], [-60, -92, 5], [-70, 12, 3.5], [-5, 40, 3], [-110, 122, 4], [-36, -116, 4], [-92, -54, 3], [-20, 30, 2.5]],
     minerio: [[-115, -50], [-118, -46], [-118, -55], [-114, -58], [-58, 112], [-54, 115], [-62, 116], [-55, 108]], gas: [[-108, -44], [-66, 108]], lagos: [[-118, 5, 10], [20, 100, 12]], lava: [[88, -5, 8], [30, -82, 6]] },
-  { id: 'caldeira', nome: 'Caldeira', txt: 'Vulcão ativo. O rio é de lava, só se passa pelas três pontes, e ele entra em erupção.', base: [-94, 90], rio: { amp: 20, onda: 40, pontes: [92, 0, -92], lava: 1 },
+  { id: 'caldeira', nome: 'Caldeira', txt: 'Vulcão ativo. O rio é de lava, só se passa pelas três pontes, e a erupção cobre todas.', base: [-94, 90], rio: { amp: 20, onda: 40, pontes: [92, 0, -92], lava: 1 },
     rochas: [[-58, 58, 5.5], [-66, 40, 4], [-40, 74, 4], [-122, 60, 6], [-118, 28, 5], [-92, 20, 6], [-86, 10, 4], [-70, -10, 4.5], [-104, -30, 5], [-126, -10, 5], [-48, 20, 3.5], [-20, 52, 3.5], [-30, 100, 5], [-22, 92, 4], [-52, 126, 6], [-12, 122, 5], [-126, 124, 5], [-125, -62, 6], [-6, 78, 3], [-78, -34, 3], [-36, 44, 2.5]],
     minerio: [[-116, -40], [-120, -44], [-114, -48], [-119, -51], [-44, 112], [-39, 116], [-47, 118], [-40, 110]], gas: [[-108, -44], [-52, 113]], lagos: [], lava: [[-90, -10, 7], [-34, 60, 6.5], [-116, 4, 6], [-8, 104, 6]] },
   { id: 'geleira', nome: 'Geleira', txt: 'Campo de gelo aberto, sem rio. Os lagos gelados cortam o centro em corredores.', base: [-98, 66],
@@ -112,12 +114,13 @@ for (const M of MAPAS) {
   };
   // Ponte: x, z no meio do rio; tx, tz seguem a correnteza; L é meio comprimento (de margem a margem), W meia largura.
   M.PONTES = rio ? rio.pontes.map(s => { const d = rio.amp / rio.onda * Math.cos(s / rio.onda), l = hyp(1 - d, 1 + d); return { x: (s - off(s)) * q2, z: (s + off(s)) * q2, tx: (1 - d) / l, tz: (1 + d) / l, L: 22, W: 3 }; }) : [];
-  M.naPonte = (x, z) => M.PONTES.some(p => { const dx = x - p.x, dz = z - p.z; return Math.abs(dx * p.tx + dz * p.tz) < p.W && Math.abs(dz * p.tx - dx * p.tz) < p.L; });
-  M.noLeito = (x, z, d) => Math.abs(z - x) * q2 < M.faixa && M.rioPerto(x, z)[0] < d && !M.naPonte(x, z);
+  M.ponteEm = (x, z) => M.PONTES.find(p => { const dx = x - p.x, dz = z - p.z; return Math.abs(dx * p.tx + dz * p.tz) < p.W && Math.abs(dz * p.tx - dx * p.tz) < p.L; });
+  M.naPonte = (x, z) => !!M.ponteEm(x, z);
+  M.noLeito = (x, z, d, coberta) => Math.abs(z - x) * q2 < M.faixa && M.rioPerto(x, z)[0] < d && (coberta || !M.naPonte(x, z));
   M.naAgua = (x, z) => !M.rioLava && M.noLeito(x, z, RIO_CALMO);
   M.FIXO = new Uint8Array(G * G); for (const o of M.ROCKS.concat(M.LAGOS, M.LAVA)) marca(M.FIXO, o[0], o[1], o[2] + 1.1);
-  const leito = (g, d) => { for (let i = 0; i < G * G; i++) if (M.noLeito((i % G + .5) * CELL - HALF, ((i / G | 0) + .5) * CELL - HALF, d)) g[i] = 1; return g; };
-  if (M.rioLava) leito(M.FIXO, RIO_CALMO + 1.2); M.CHEIA = leito(M.FIXO.slice(), RIO_CHEIO + 1);
+  const leito = (g, d, coberta) => { for (let i = 0; i < G * G; i++) if (M.noLeito((i % G + .5) * CELL - HALF, ((i / G | 0) + .5) * CELL - HALF, d, coberta)) g[i] = 1; return g; };
+  if (M.rioLava) leito(M.FIXO, RIO_CALMO + 1.2); M.CHEIA = leito(M.FIXO.slice(), RIO_CHEIO + 1); M.COBERTA = leito(M.FIXO.slice(), RIO_CHEIO + 1, 1);
 }
 const num = (v, lim = HALF) => Number.isFinite(v) ? clamp(v, -lim, lim) : 0;
 const turn = (a, b, m) => { let d = (b - a) % (2 * Math.PI); if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; return a + clamp(d, -m, m); };
@@ -186,14 +189,14 @@ class Sim {
     const s = this.solids = this.M.ROCKS.concat(this.M.LAGOS), n0 = s.length;
     for (const e of this.ents.values()) if (e.D.b) s.push([e.x, e.z, e.r]);
     for (const n of this.nodes) if (n.ore > 0) s.push([n.x, n.z, n.r]);
-    this.grid = (this.perigo ? this.M.CHEIA : this.M.FIXO).slice(); this.fields = new Map();
-    for (let i = n0; i < s.length; i++) marca(this.grid, s[i][0], s[i][1], s[i][2] + 1.1);
+    this.grid = [this.M.FIXO, this.M.CHEIA, this.M.COBERTA][this.perigo || 0].slice(); this.fields = new Map(); this.seco = this.perigo ? this.M.FIXO.slice() : null;
+    for (let i = n0; i < s.length; i++) for (const g of this.seco ? [this.grid, this.seco] : [this.grid]) marca(g, s[i][0], s[i][1], s[i][2] + 1.1);
   }
   cell(x, z) { return clamp((x + HALF) / CELL | 0, 0, G - 1) + clamp((z + HALF) / CELL | 0, 0, G - 1) * G; }
 
   // Campo de fluxo: um único cálculo de rota serve para todo o grupo que vai ao mesmo lugar.
-  field(x, z, r) {
-    const key = this.cell(x, z); let f = this.fields.get(key); if (f) return f;
+  field(x, z, r, grid = this.grid) { // grid = this.seco ignora a cheia
+    const key = this.cell(x, z), kf = grid === this.grid ? key : -1 - key; let f = this.fields.get(kf); if (f) return f;
     if (this.fields.size > 160) this.fields.clear();
     f = new Int32Array(G * G).fill(1e9); const B = [[]];
     const R = Math.ceil((r + 3) / CELL), cx = key % G, cz = key / G | 0;
@@ -205,23 +208,23 @@ class Sim {
       const a = k % G, b = k / G | 0;
       for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) {
         if (!i && !j) continue; const p = a + i, q2 = b + j; if (p < 0 || q2 < 0 || p >= G || q2 >= G) continue;
-        const n = p + q2 * G; if (this.grid[n] || (i && j && (this.grid[a + q2 * G] || this.grid[p + b * G]))) continue;
+        const n = p + q2 * G; if (grid[n] || (i && j && (grid[a + q2 * G] || grid[p + b * G]))) continue;
         const v = c + (i && j ? 7 : 5); if (v < f[n]) { f[n] = v; (B[v] = B[v] || []).push(n); }
       } } }
-    this.fields.set(key, f); return f;
+    this.fields.set(kf, f); return f;
   }
   clear(x0, z0, x1, z1) { const d = hyp(x1 - x0, z1 - z0), n = Math.ceil(d); for (let i = 1; i < n; i++) if (this.grid[this.cell(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n)]) return false; return true; }
   go(u, x, z, r, dt) {
     const D = u.D; let dx = x - u.x, dz = z - u.z;
     if (!D.air && !this.clear(u.x, u.z, x, z)) {
-      const f = this.field(x, z, r); let c = this.cell(u.x, u.z), tx = null, tz;
+      let f = this.field(x, z, r), c = this.cell(u.x, u.z), tx = null, tz; const ilhado = this.perigo && this.seco && f[c] >= 1e9; if (ilhado) f = this.field(x, z, r, this.seco); // o rio cortou o caminho: vai até a margem
       for (let s = 0; s < 5; s++) {
         let best = this.grid[c] ? 1e9 : f[c], bc = -1; const a = c % G, b = c / G | 0;
         for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const p = a + i, q = b + j; if (p < 0 || q < 0 || p >= G || q >= G) continue; const n = p + q * G; if (!this.grid[n] && f[n] < best) { best = f[n]; bc = n; } }
         if (bc < 0) break; const nx = (bc % G + .5) * CELL - HALF, nz = ((bc / G | 0) + .5) * CELL - HALF;
         if (tx !== null && !this.clear(u.x, u.z, nx, nz)) break; tx = nx; tz = nz; c = bc;
       }
-      if (tx !== null) { dx = tx - u.x; dz = tz - u.z; }
+      if (tx !== null) { dx = tx - u.x; dz = tz - u.z; } else if (ilhado && f[c] < 1e9) { u.order.wait = 0; return; } // e espera a água baixar
     }
     const d = hyp(dx, dz); if (d < .01) return;
     const y = face(dx, dz); u.yaw = turn(u.yaw, y, (u.t === 'tanque' ? 3 : 9) * dt);
@@ -241,6 +244,7 @@ class Sim {
     } return b;
   }
   hurt(e, dmg, by) {
+    if (e.prot > this.time) return; // herói que acabou de voltar
     const m = by.D.vs || {}; dmg *= (1 + .12 * this.up[by.team].arma) * (1 - .1 * this.up[e.team].couraca) * (e.D.b ? m.predio || 1 : m[e.t] || (e.D.inf && m.soldado) || 1);
     if (e.esc > 0) { const a = Math.min(e.esc, dmg); e.esc -= a; dmg -= a; } e.hp -= dmg; e.hit = this.time;
     if (e.hp <= 0 && !e.dead) { e.dead = 1; this.stats[by.team].k++; this.stats[e.team].l++; }
@@ -387,11 +391,14 @@ class Sim {
     u.cd = Math.max(0, u.cd - dt); u.moving = 0; const D = u.D, o = u.order;
     if (u.drive) { driveStep(u, u.drive, dt, this.solids, this.M); if (u.rl > 0 && (u.rl -= dt) <= 0) { u.rl = 0; const n = Math.min(ARMAS[u.arma].pente - u.mun[u.arma], u.res[u.arma]); u.mun[u.arma] += n; u.res[u.arma] -= n; u.recargas = (u.recargas || 0) + 1; } if (u.drive.fire && u.cd <= 1e-6) this.trigger(u); return; }
     if (D.air) u.y += clamp(9 - u.y, -6 * dt, 6 * dt);
-    else if (this.perigo && o.k !== 'attack' && !(D.army && this.ents.get(u.tg)) && Math.abs(u.z - u.x) * q2 < this.M.faixa) { // alarme de cheia: sai do leito; quem está trocando tiro fica e arrisca
-      const [d, px, pz] = this.M.rioPerto(u.x, u.z);
-      if (d < RIO_CHEIO + 1.5 && !this.M.naPonte(u.x, u.z)) {
-        let dx = u.x - px, dz = u.z - pz; const l = hyp(dx, dz); if (l < .05) { dx = u.team ? q2 : -q2; dz = -dx; } else { dx /= l; dz /= l; }
-        const k = Math.min(RIO_CHEIO + 2.5 - d, D.spd * 1.15 * dt * (this.M.naAgua(u.x, u.z) ? .6 : 1)); u.x += dx * k; u.z += dz * k; u.yaw = turn(u.yaw, face(dx, dz), 9 * dt); u.aim = turn(u.aim, u.yaw, 5 * dt); u.moving = 1; return;
+    else if (this.perigo && Math.abs(u.z - u.x) * q2 < this.M.faixa) { // alarme de cheia: sai do leito e, por fim, das pontes; quem está trocando tiro no leito fica e arrisca
+      const [d, px, pz] = this.M.rioPerto(u.x, u.z), p = this.M.ponteEm(u.x, u.z), al = D.army && this.ents.get(o.k === 'attack' ? o.id : u.tg);
+      if (d < RIO_CHEIO + 1.5 && (p ? this.perigo > 1 : !al || hyp(al.x - u.x, al.z - u.z) - al.r > D.range)) {
+        let dx = u.x - px, dz = u.z - pz;
+        if (p) { // termina a travessia se der tempo; senão, corre para a ponta mais perto
+          const lado = (x, z) => (z - p.z) * p.tx - (x - p.x) * p.tz, m = o.x !== undefined ? o : this.ents.get(o.id), s = (m && this.time % RIO_CICLO < RIO_FECHA + 5 ? lado(m.x, m.z) : lado(u.x, u.z)) < 0 ? -1 : 1; dx = -p.tz * s; dz = p.tx * s;
+        } const l = hyp(dx, dz); if (l < .05) { dx = u.team ? q2 : -q2; dz = -dx; } else { dx /= l; dz /= l; }
+        const k = Math.min(p ? 9 : RIO_CHEIO + 2.5 - d, D.spd * 1.15 * dt * (this.M.naAgua(u.x, u.z) ? .6 : 1)); u.x += dx * k; u.z += dz * k; u.yaw = turn(u.yaw, face(dx, dz), 9 * dt); u.aim = turn(u.aim, u.yaw, 5 * dt); u.moving = 1; return;
       }
     }
     if (o.k === 'trata' || (D.cura && (o.k === 'idle' || o.k === 'amove'))) {
@@ -442,7 +449,7 @@ class Sim {
   }
   step(dt) {
     if (this.over) return; this.time += dt; this.tick++;
-    const M = this.M, calmo = !!this.missao || !M.rio, perigo = rioPerigo(this.time, calmo); if (perigo !== !!this.perigo) { this.perigo = perigo; this.regrid(); } // na cheia o leito sai da rota
+    const M = this.M, calmo = !!this.missao || !M.rio, perigo = rioPerigo(this.time, calmo); if (perigo !== (this.perigo || 0)) { this.perigo = perigo; this.regrid(); } // na cheia o leito sai da rota
     for (const b of this.bots) b.think(this, dt);
     for (const e of [...this.ents.values()]) {
       if (e.dead) continue; if (!e.D.b) { this.unit(e, dt); continue; }
@@ -465,9 +472,10 @@ class Sim {
     for (const u of us) if (!u.drive) collide(u, u.r, u.D.air ? [] : this.solids);
     const nv = rioNivel(this.time, calmo), larg = rioLargura(nv);
     for (const u of us) if (!u.D.air && !u.dead && u.y < .5) {
-      if (M.LAVA.some(l => hyp(u.x - l[0], u.z - l[1]) < l[2] - .4) || (M.rioLava && M.noLeito(u.x, u.z, larg - .4))) this.ambiente(u, (this.raca[u.team] === 1 ? 8 : 22) * dt, 2);
-      if (nv >= .6 && !M.rioLava && M.noLeito(u.x, u.z, larg - 1.5) /* na beirada é raso */) this.ambiente(u, (40 + u.D.hp * .1) * dt, 1);
+      if (M.LAVA.some(l => hyp(u.x - l[0], u.z - l[1]) < l[2] - .4) || (M.rioLava && nv < .6 && M.noLeito(u.x, u.z, larg - .4))) this.ambiente(u, (this.raca[u.team] === 1 ? 8 : 22) * dt, 2);
+      if (nv >= .6 && M.noLeito(u.x, u.z, larg - 1.5, nv >= RIO_COBRE) /* na beirada é raso */) this.ambiente(u, (45 + u.D.hp * .3) * dt, M.rioLava ? 2 : 1); // mata antes que dê para atravessar
     }
+    if (nv >= .6) this.cx = this.cx.filter(c => !M.noLeito(c.x, c.z, larg - 1.5, nv >= RIO_COBRE)); // a enxurrada leva as caixas
     for (const e of this.ents.values()) if (!e.dead) { const calmo2 = this.time - (e.hit || -9); if (e.D.esc && calmo2 > 4 && e.esc < e.D.esc && !(e.built < 1)) e.esc = Math.min(e.D.esc, e.esc + e.D.esc * .16 * dt); if (e.D.regen && calmo2 > 5 && e.hp < e.D.hp && !(e.built < 1)) e.hp = Math.min(e.D.hp, e.hp + e.D.hp * e.D.regen * dt); }
     this.misseis = this.misseis.filter(m => { if (this.time < m.t) return true; this.explode(m); return false; });
     this.rads = this.rads.filter(q => { for (const e of this.ents.values()) if (!e.D.b && !e.dead && hyp(e.x - q.x, e.z - q.z) < BOMBA.radRaio) this.ambiente(e, BOMBA.radDano * dt, 3); return this.time < q.fim; });
@@ -548,7 +556,7 @@ const MISSOES = [
     { txt: 'Selecione um Coletor e clique com o direito na fumarola verde para colher gás.', m: [BASE[0][0] - 10.7, BASE[0][1] - 9], ok: S => S.own(0, u => u.t === 'coletor' && u.order.k === 'gather' && S.nodes[u.order.n]?.g).length > 0 },
     { txt: 'Com um Coletor selecionado, construa uma Torre na entrada da base.', m: [BASE[0][0] + 23, BASE[0][1] - 9], ok: S => S.own(0, e => e.t === 'torre').length > 0 },
     { txt: 'Clique no Quartel e treine três Soldados.', m: [BASE[0][0] + 17, BASE[0][1] + 3], on: (S, M) => { M.n0 = S.own(0, e => e.t === 'soldado').length; }, ok: (S, M) => S.own(0, e => e.t === 'soldado').length >= M.n0 + 3 },
-    { txt: 'Ataque chegando. Selecione uma unidade e aperte E para lutar de dentro dela.', m: [BASE[0][0] + 23, BASE[0][1] - 9], on: (S, M) => M.ondas([['cria', 8], ['cria', 10], ['soldado', 4]], [[BASE[0][0] + 45, BASE[0][1] - 47], [BASE[0][0] + 29, BASE[0][1] - 61]], 12), limpa: 1 },
+    { txt: 'Ataque chegando. Selecione uma unidade e aperte E para lutar de dentro dela.', m: [BASE[0][0] + 23, BASE[0][1] - 9], on: (S, M) => M.ondas([['cria', 8], ['cria', 10], ['soldado', 4]], [[BASE[0][0] + 45, BASE[0][1] - 47], [BASE[0][0] + 29, BASE[0][1] - 61]], 12, 18), limpa: 1 },
     { txt: 'Contra-ataque: destrua a Cratera inimiga.', m: BASE[1], on: (S, M) => { const [x, z] = BASE[1]; S.ore[0] += 500; S.gas[0] += 200; M.cria('central', [[x, z]]); M.cria('torre', [[x - 12, z + 8]]); M.cria('soldado', [[x - 8, z + 10], [x - 10, z + 4], [x - 4, z + 12]]); S.regrid(); }, limpa: 1 } ] },
   { nome: 'Esporos ao anoitecer', hora: 'noite', resumo: 'Atirador contra o Micélio. Acerte de longe antes que o enxame chegue.', t: 'atirador', ini: [-78, 6], raca: [0, 2], passos: [
     { txt: 'Vá até o sinalizador. Botão direito usa a luneta, N liga a visão noturna.', m: [-60, 0], ok: (S, M) => !longe(M.h, M.p.m) },
@@ -556,7 +564,7 @@ const MISSOES = [
     { txt: 'O enxame ouviu você. Segure a posição com a tropa.', m: [-60, 0], on: (S, M) => { M.ajuda('soldado', [[-57, 4], [-57, -4], [-60, 5]]); M.ajuda('incendiario', [[-54, 1], [-54, -3]]); M.ajuda('medico', [[-62, -2]]); M.ondas([['cria', 10], ['cria', 14], ['incendiario', 4], ['cria', 16]], [[-20, -20], [-14, 14], [-24, -2]], 14); }, limpa: 1 },
     { txt: 'O Colosso chegou. Dê a volta e mire nas costas.', on: (S, M) => { M.cria('bruto', [[-20, 0]]); }, limpa: 1 } ] },
   { nome: 'Alvorada', hora: 'tarde', resumo: 'Comando contra a Auréola. Use a bomba atômica para abrir caminho.', t: null, base: 1, raca: [0, 3], passos: [
-    { txt: 'Um ataque da Auréola vem aí. O escudo deles volta sozinho: concentre o fogo.', m: [BASE[0][0] + 23, BASE[0][1] - 9], on: (S, M) => { S.ore[0] += 300; M.ondas([['soldado', 4], ['cria', 6], ['tanque', 1]], [[BASE[0][0] + 45, BASE[0][1] - 47], [BASE[0][0] + 29, BASE[0][1] - 61]], 15); }, limpa: 1 },
+    { txt: 'Um ataque da Auréola vem aí. O escudo deles volta sozinho: concentre o fogo.', m: [BASE[0][0] + 23, BASE[0][1] - 9], on: (S, M) => { S.ore[0] += 300; M.ondas([['soldado', 4], ['cria', 6], ['tanque', 1]], [[BASE[0][0] + 45, BASE[0][1] - 47], [BASE[0][0] + 29, BASE[0][1] - 61]], 15, 30); }, limpa: 1 },
     { txt: 'O silo tem uma bomba pronta. Leve um Caça até a fortaleza para enxergar o alvo.', m: [10, 8], on: (S, M) => { const [x, z] = BASE[0]; S.add('silo', 0, x - 2, z - 26, 1).bomba = 1; S.add('caca', 0, x + 10, z - 16); M.f = [[6, 4], [12, 4], [9, 10], [4, 11], [14, 12]].map(([a, b]) => S.add('torre', 1, a, b, 1)); M.f.push(S.add('tanque', 1, 10, 0), S.add('soldado', 1, 0, 7), S.add('soldado', 1, 3, 1)); S.regrid(); }, ok: S => S.ve(0, 9, 7) },
     { txt: 'Selecione o Silo, clique em Lançar e escolha a fortaleza. Afaste a tropa!', m: [9, 7], on: (S, M) => { M.alvos = M.f; }, limpa: 1 },
     { txt: 'Caminho aberto. Destrua o Trono da Auréola.', m: BASE[1], on: (S, M) => { const [x, z] = BASE[1]; S.ore[0] += 700; S.gas[0] += 300; M.ajuda('tanque', [[-70, 74], [-66, 78]]); M.ajuda('atirador', [[-72, 80], [-74, 76]]); M.cria('central', [[x, z]]); M.cria('torre', [[x - 12, z + 8]]); M.cria('soldado', [[x - 8, z + 10], [x - 10, z + 4], [x - 4, z + 12]]); S.regrid(); }, limpa: 1 } ] }
@@ -565,25 +573,39 @@ class Missao {
   constructor(S, i) {
     this.def = MISSOES[i]; this.i = i; this.n = -1; this.alvos = []; this.fila = []; this.volta = 0; this.mortes = 0; this.h = null; S.livre = 1; S.missao = this; S.bots = [this]; this.S = S;
     if (this.def.base) { const [x, z] = BASE[0]; S.ore = [300, 0]; S.gas = [60, 0]; S.add('central', 0, x, z, 1); S.add('quartel', 0, x + 17, z + 3, 1); for (let k = 0; k < 6; k++) S.add('coletor', 0, x + 7, z - 4 + k * 2).order = { k: 'gather', n: (k % 6) * 2 }; for (let k = 0; k < 3; k++) S.add('soldado', 0, x + 12 + k * 2, z - 10); S.add('tanque', 0, x + 6, z - 13); }
-    else { this.pos = this.def.ini; this.h = S.add(this.def.t, 0, ...this.pos); }
+    else { this.pos = this.def.ini; this.h = S.add(this.def.t, 0, ...this.pos); this.olha(S); }
     S.regrid(); this.avanca(S);
   }
   avanca(S) { if (this.p && this.p.m) this.pos = this.p.m; this.n++; this.p = this.def.passos[this.n]; this.alvos = []; this.fila = []; if (!this.p) { S.over = { win: 0 }; return; } if (this.p.on) this.p.on(S, this);
     if (this.def.t && this.p.m && this.n > 0) { const [x, z] = this.p.m; S.drop(CAIXA.vida, x + 2.5, z - 2, 1e9); if (DEF[this.def.t].armas) S.drop(CAIXA.mun, x - 2.5, z - 2, 1e9); } /* suprimento nos pontos de passagem */ this.total = this.alvos.length + this.fila.reduce((a, f) => a + f.n, 0); }
-  cria(t, l) { for (const [x, z] of l) { const e = this.S.add(t, 1, x, z, 1); this.alvos.push(e); if (e.D.army && t !== 'tanque' && !e.D.cura) e.caca = 1; } }
+  // Lugar livre mais perto de p e a pelo menos `folga` metros de qualquer inimigo armado; sem saída, o mais longe deles que houver
+  seguro(S, [x0, z0], folga) {
+    const ini = folga ? S.own(1, e => e.D.army || e.t === 'torre') : [], f = S.field(x0, z0, 0); let b = [x0, z0], bk = 1e9;
+    for (let r = 0; r <= 78; r += 6) for (let i = 0; i < (r ? 20 : 1); i++) {
+      const x = x0 + Math.cos(i * .31416) * r, z = z0 + Math.sin(i * .31416) * r, c = S.cell(x, z); if (Math.max(Math.abs(x), Math.abs(z)) > HALF - 5 || S.grid[c] || f[c] >= 1e9 || S.M.naAgua(x, z)) continue;
+      const d = ini.reduce((a, e) => Math.min(a, hyp(e.x - x, e.z - z)), 1e9), k = r + Math.max(0, folga - d) * 4; if (k < bk) { bk = k; b = [x, z]; }
+    } return b;
+  }
+  olha(S) { const h = this.h, a = S.near(S.own(1, e => !e.dead), h.x, h.z), m = a ? [a.x, a.z] : this.p && this.p.m; if (m) h.yaw = h.aim = face(m[0] - h.x, m[1] - h.z); } // nasce virado para o que importa
+  // Quem chega andando nasce longe do herói, nunca em cima dele
+  afasta(t, l) {
+    const h = this.h, D = DEF[t]; if (!h || h.dead || D.b || !l.length) return l; const n = l.length, cx = l.reduce((a, p) => a + p[0], 0) / n, cz = l.reduce((a, p) => a + p[1], 0) / n, dx = cx - h.x, dz = cz - h.z, d = hyp(dx, dz) || 1; if (d >= 36) return l;
+    const [x, z] = this.seguro(this.S, [clamp(h.x + dx / d * 38, 6 - HALF, HALF - 6), clamp(h.z + dz / d * 38, 6 - HALF, HALF - 6)], 0); return l.map(p => [p[0] - cx + x, p[1] - cz + z]);
+  }
+  cria(t, l) { l = this.afasta(t, l); for (const [x, z] of l) { const e = this.S.add(t, 1, x, z, 1); this.alvos.push(e); if (e.D.army && t !== 'tanque' && !e.D.cura) e.caca = 1; } }
   ajuda(t, l) { for (const [x, z] of l) this.S.add(t, 0, x, z); }
   roda(x, z, r, n) { return Array.from({ length: n }, (_, i) => [x + Math.cos(i * 2.4) * r * Math.sqrt((i + 1) / n), z + Math.sin(i * 2.4) * r * Math.sqrt((i + 1) / n)]); }
-  ondas(l, pts, dt) { this.fila = l.map(([t, n], i) => ({ t, n, em: 3 + i * dt, p: pts[i % pts.length] })); }
+  ondas(l, pts, dt, antes = 10) { this.fila = l.map(([t, n], i) => ({ t, n, em: antes + i * dt, p: pts[i % pts.length] })); }
   think(S, dt) {
     this.cl = (this.cl || 0) - dt; for (const f of this.fila) if ((f.em -= dt) <= 0) { this.cria(f.t, this.roda(...f.p, 5, f.n)); f.foi = 1; } this.fila = this.fila.filter(f => !f.foi);
-    if (this.h && this.h.dead) { this.h = null; this.volta = 3; this.mortes++; } if (!this.h && this.def.t && (this.volta -= dt) <= 0) this.h = S.add(this.def.t, 0, ...this.pos);
+    if (this.h && this.h.dead) { this.h = null; this.volta = 3; this.mortes++; } if (!this.h && this.def.t && (this.volta -= dt) <= 0) { this.h = S.add(this.def.t, 0, ...this.seguro(S, this.pos, 38)); this.h.prot = S.time + 4; this.olha(S); }
     if (this.h && S.time - (this.h.hit || -9) > 4) this.h.hp = Math.min(this.h.D.hp, this.h.hp + this.h.D.hp * .12 * dt); // o herói se recupera fora de combate
     if (this.cl <= 0) { this.cl = 1; for (const e of this.alvos) if (e.caca && !e.dead && e.order.k === 'idle' && !S.ents.get(e.tg)) { const a = this.h || S.near(S.own(0, () => true), e.x, e.z); if (a) e.order = { k: 'amove', x: a.x, z: a.z }; } }
     if (this.p && (this.p.limpa ? !this.fila.length && this.alvos.every(e => e.dead) : this.p.ok(S, this))) this.avanca(S);
   }
-  estado() { const p = this.p; return { i: this.i, n: this.n, de: this.def.passos.length, txt: p ? p.txt : '', m: p && p.m, h: this.h ? this.h.id : 0, so: this.def.t ? 1 : 0, falta: p && p.limpa ? this.alvos.filter(e => !e.dead).length + this.fila.reduce((a, f) => a + f.n, 0) : 0, total: this.total, vivos: this.alvos.filter(e => !e.dead).slice(0, 30).map(e => [Math.round(e.x), Math.round(e.z)]), mortes: this.mortes }; }
+  estado() { const p = this.p; return { i: this.i, n: this.n, de: this.def.passos.length, txt: p ? p.txt : '', m: p && p.m, h: this.h ? this.h.id : 0, so: this.def.t ? 1 : 0, falta: p && p.limpa ? this.alvos.filter(e => !e.dead).length + this.fila.reduce((a, f) => a + f.n, 0) : 0, onda: p && this.fila.length && !this.alvos.some(e => !e.dead) ? Math.ceil(Math.min(...this.fila.map(f => f.em))) : 0, prot: this.h && this.h.prot > this.S.time ? 1 : 0, total: this.total, vivos: this.alvos.filter(e => !e.dead).slice(0, 30).map(e => [Math.round(e.x), Math.round(e.z)]), mortes: this.mortes }; }
 }
 const api = { RACAS, TAB, BOMBA, Sim, Bot, Missao, MISSOES, ARMAS, CAIXA, DEF, VIVOS, trata, TYPES, MAPAS, HALF, driveStep, clamp, fwd,
-  RIO_CALMO, RIO_CHEIO, RIO_CICLO, rioNivel, rioPerigo, rioLargura };
+  RIO_CALMO, RIO_CHEIO, RIO_CICLO, RIO_FECHA, RIO_COBRE, rioNivel, rioPerigo, rioLargura };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FV = api;
 })(globalThis);
