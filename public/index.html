@@ -30,7 +30,7 @@ input{font:16px Saira,sans-serif;color:var(--ink);background:#071a1e;border:1px 
 #menu h1{font-size:clamp(40px,6vw,60px);font-weight:800;line-height:.92;margin:0}
 #menu p{margin:0;color:var(--dim)}
 .lv{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.lv button[aria-pressed=true]{background:var(--ink);color:var(--pan)}.fac{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.fac button{font-size:16px;padding:4px 2px;border-bottom:4px solid var(--c)}.fac button[aria-pressed=true]{background:var(--ink);color:var(--pan)}.rot{font-weight:600;font-size:15px;margin-bottom:-8px}
-#menu .go{font-size:24px;min-height:56px}
+#menu .go{font-size:24px;min-height:56px}.mapas button{display:grid;gap:4px;justify-items:center;border-bottom:0;padding:4px;line-height:1.1}.mapas canvas{width:100%;border-radius:3px;display:block}
 dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0;font-size:15px}dt{font-weight:600}dd{margin:0;color:var(--dim)}
 #miss{display:grid;gap:6px}#miss button{text-align:left;padding:8px 14px;line-height:1.2}#miss b{display:block;font-size:20px}#miss small{font:400 14px Saira,sans-serif;color:var(--dim)}
 #online{display:grid;gap:8px;border-top:1px solid #2b5a61;padding-top:14px}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -43,6 +43,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0;font-size:1
   <p>Comande a base de cima. Quando quiser, entre em qualquer unidade e lute em primeira pessoa.</p>
   <div class="rot">Sua facção</div><div class="fac" id="fac0" role="group" aria-label="Sua facção"></div><p id="fact" style="font-size:15px"></p>
   <div class="rot">Inimigo</div><div class="fac" id="fac1" role="group" aria-label="Facção inimiga"></div>
+  <div class="rot">Mapa</div><div class="fac mapas" id="mapa" role="group" aria-label="Mapa"></div><p id="mapat" style="font-size:15px"></p>
   <div class="lv" id="lv"><button data-l="0" aria-pressed="false">Fácil</button><button data-l="1" aria-pressed="true">Normal</button><button data-l="2" aria-pressed="false">Difícil</button></div>
   <button class="go" id="play">Jogar contra o bot</button>
   <div class="rot" style="margin-top:6px">Missões</div>
@@ -95,10 +96,11 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0;font-size:1
 <script src="three.min.js"></script>
 <script src="post.js"></script>
 <script src="sim.js"></script>
-<script src="escultura.js"></script>
 <script src="models.js"></script>
-<script src="tropa.js"></script>
-<script src="facoes.js"></script>
+<script src="terreno.js"></script>
+<script src="mapa.js"></script>
+<script src="meshopt_decoder.js"></script>
+<script src="modelos.js"></script>
 <script src="vozes.js"></script>
 <script src="game.js"></script>
 </body>

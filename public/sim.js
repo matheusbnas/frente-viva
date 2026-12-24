@@ -36,7 +36,7 @@ const RACAS = [
   { nome: 'Colônia', txt: 'Humanos. Equilibrada: armas, máquinas e conserto.' },
   { nome: 'Basalto', txt: 'Pedra viva. Aguenta a lava.' },
   { nome: 'Micélio', txt: 'Enxame de fungos. Barato, rápido e frágil; se regenera.', hp: .78, custo: .9, tempo: .85, spd: 1.04, regen: .02, cria: 3 },
-  { nome: 'Auréola', txt: 'Porcelana e luz. Poucos e caros, com escudo que volta.', hp: .78, custo: 1.28, tempo: 1.12, dano: 1.08, esc: .42 }
+  { nome: 'Auréola', txt: 'Porcelana e luz. Poucos e caros, com escudo que volta.', hp: .8, custo: 1.2, tempo: 1.1, dano: 1.1, esc: .45 }
 ];
 const TAB = RACAS.map(k => Object.fromEntries(Object.entries(DEF).map(([t, D]) => { const n = { ...D }; if (k.hp && t !== 'alvo') { n.hp = Math.round(D.hp * k.hp / 5) * 5; n.cost = Math.round(D.cost * k.custo / 5) * 5; if (D.gas) n.gas = Math.round(D.gas * k.custo / 5) * 5; n.time = D.time * k.tempo; if (D.dmg && k.dano) n.dmg = D.dmg * k.dano; if (k.spd && D.spd) n.spd = D.spd * k.spd; if (k.regen) n.regen = k.regen; if (k.esc) n.esc = Math.round(n.hp * k.esc); if (t === 'cria' && k.cria) { n.n = k.cria; n.cost = 70; } } return [t, n]; })));
 // Socorro: o Médico cura quem é de carne (ou de pedra viva) e o Coletor conserta máquinas e prédios.
@@ -55,53 +55,70 @@ const ARMAS = [
 // Caixas de suprimento: 0 = kit médico, 1 = munição
 const CAIXA = { vida: 0, mun: 1 };
 const TYPES = Object.keys(DEF);
-const BASE = [[-95, 95], [95, -95]];
 
 // Mapa com simetria central: o que vale para um lado vale para o outro.
 const mirror = a => a.flatMap(([x, z, r, ...k]) => [[x, z, r, ...k], [-x, -z, r, ...k]]);
-const ROCKS = mirror([[-49.5, 26.4, 4], [-26.4, 62.7, 4.5], [-72.6, -23.1, 5], [-13.2, 105.6, 4], [-108.9, 36.3, 5], [-39.6, 95.7, 2.5], [-62.7, 56.1, 2],
-  [-122, 72, 6], [-62, 126, 5], [-84, 48, 4], [-20, 122, 5], [-128, -70, 6], [-45, 80, 3],
-  [-100, -12, 5], [-49, -81, 4], [-60, -92, 5], [-70, 12, 3.5], [-5, 40, 3], [-110, 122, 4], [-36, -116, 4], [-92, -54, 3], [-20, 30, 2.5]]);
 const anel = ([bx, bz]) => [-58, -35, -12, 12, 35, 58].map(a => { const t = (135 + a) * Math.PI / 180; return [bx + Math.cos(t) * 14, bz + Math.sin(t) * 14, 1.3]; });
-// Minério: o anel da base primeiro (o bot conta com essa ordem), depois duas expansões de cada lado.
-const ORES = mirror([...anel(BASE[0]), [-115, -50, 1.3], [-118, -46, 1.3], [-118, -55, 1.3], [-114, -58, 1.3], [-58, 112, 1.3], [-54, 115, 1.3], [-62, 116, 1.3], [-55, 108, 1.3]]);
-// Gás: segundo recurso, exigido por tanques, caças e melhorias. O quarto valor marca o tipo.
-const NODES = ORES.concat(mirror([[BASE[0][0] - 10.7, BASE[0][1] - 9, 1.6], [BASE[0][0] + 9, BASE[0][1] + 10.7, 1.6], [-108, -44, 1.6], [-66, 108, 1.6]]).map(n => [...n, 1])), GAS0 = ORES.length;
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const hyp = Math.hypot;
 
 // ───────── Terreno vivo: rio que enche, lagos e poças de lava ─────────
-// O rio corta o mapa na diagonal, entre as bases, com curvas simétricas. Quase sempre é raso e só atrasa quem atravessa.
-// A cada 200 s ele enche: 15 s de alarme, a água sobe e afoga quem ficar no leito. As duas pontes ficam sempre secas.
+// Onde há rio, ele corta o mapa na diagonal, entre as bases, com curvas simétricas. Quase sempre é raso e só atrasa quem atravessa.
+// A cada 200 s ele enche: 15 s de alarme, a água sobe e afoga quem ficar no leito. As pontes ficam sempre secas.
+// No vulcão o rio é de lava: não dá para atravessar fora das pontes, e a cheia é uma erupção.
 const q2 = Math.SQRT1_2, RIO_PASSO = 4, RIO_S0 = -200, RIO_CALMO = 4, RIO_CHEIO = 19, RIO_CICLO = 200;
-const rioOff = s => 14 * Math.sin(s / 28);
-const RIO = []; for (let s = RIO_S0; s <= -RIO_S0; s += RIO_PASSO) RIO.push([(s - rioOff(s)) * q2, (s + rioOff(s)) * q2]);
-function rioPerto(x, z) { // [distância até o meio do leito, ponto mais próximo]
-  const i0 = Math.round(((x + z) * q2 - RIO_S0) / RIO_PASSO); let b = 1e9, bx = 0, bz = 0;
-  for (let i = Math.max(1, i0 - 9); i <= Math.min(RIO.length - 1, i0 + 10); i++) {
-    const [ax, az] = RIO[i - 1], dx = RIO[i][0] - ax, dz = RIO[i][1] - az, t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1), px = ax + dx * t, pz = az + dz * t, d = hyp(x - px, z - pz);
-    if (d < b) { b = d; bx = px; bz = pz; }
-  } return [b, bx, bz];
-}
-// Ponte: x, z no meio do rio; tx, tz seguem a correnteza; L é meio comprimento (de margem a margem), W meia largura.
-const PONTES = [70, -70].map(s => { const d = .5 * Math.cos(s / 28), l = hyp(1 - d, 1 + d); return { x: (s - rioOff(s)) * q2, z: (s + rioOff(s)) * q2, tx: (1 - d) / l, tz: (1 + d) / l, L: 22, W: 3 }; });
-const naPonte = (x, z) => PONTES.some(p => { const dx = x - p.x, dz = z - p.z; return Math.abs(dx * p.tx + dz * p.tz) < p.W && Math.abs(dz * p.tx - dx * p.tz) < p.L; });
-const naAgua = (x, z) => Math.abs(z - x) * q2 < 30 && rioPerto(x, z)[0] < RIO_CALMO && !naPonte(x, z);
 // Nível de 0 (raso) a 1 (cheia). Nas missões o rio fica calmo.
 const rioNivel = (t, calmo) => { if (calmo) return 0; const p = t % RIO_CICLO; return p < 150 ? 0 : p < 165 ? (p - 150) / 15 * .35 : p < 172 ? .35 + (p - 165) / 7 * .65 : p < 190 ? 1 : (RIO_CICLO - p) / 10; };
 const rioPerigo = (t, calmo) => { const p = t % RIO_CICLO; return !calmo && p >= 150 && p < 196; };
 const rioLargura = n => RIO_CALMO + (RIO_CHEIO - RIO_CALMO) * n;
-// Lagos bloqueiam quem anda no chão (o quarto valor avisa o caça que pode passar por cima). Lava queima; o Basalto aguenta mais.
-const LAGOS = mirror([[-118, 5, 10], [20, 100, 12]]).map(l => [...l, 1]), LAVA = mirror([[88, -5, 8], [30, -82, 6]]);
 // Grade de caminhos: o que é fixo (rochas, lagos, lava) e o leito inteiro, que só fecha durante a cheia.
 const marca = (g, x, z, r) => {
   for (let j = Math.max(0, Math.floor((z - r + HALF) / CELL)); j <= Math.min(G - 1, Math.floor((z + r + HALF) / CELL)); j++)
     for (let i = Math.max(0, Math.floor((x - r + HALF) / CELL)); i <= Math.min(G - 1, Math.floor((x + r + HALF) / CELL)); i++)
       if (hyp((i + .5) * CELL - HALF - x, (j + .5) * CELL - HALF - z) < r) g[i + j * G] = 1;
 };
-const FIXO = new Uint8Array(G * G); for (const o of ROCKS.concat(LAGOS, LAVA)) marca(FIXO, o[0], o[1], o[2] + 1.1);
-const CHEIA = FIXO.slice(); for (let i = 0; i < G * G; i++) { const x = (i % G + .5) * CELL - HALF, z = ((i / G | 0) + .5) * CELL - HALF; if (rioPerto(x, z)[0] < RIO_CHEIO + 1 && !naPonte(x, z)) CHEIA[i] = 1; }
+// ───────── Mapas ─────────
+// Escreva só o lado da base 0 (canto esquerdo de baixo): o outro lado é espelhado. Cada item é [x, z, raio].
+// Lagos bloqueiam quem anda no chão. Lava queima; o Basalto aguenta mais. rio: amp e onda desenham as curvas, pontes são posições ao longo dele.
+const MAPAS = [
+  { id: 'vale', nome: 'Vale do Rio', txt: 'Deserto com um rio que enche. Duas pontes secas.', base: [-95, 95], rio: { amp: 14, onda: 28, pontes: [70, -70] },
+    rochas: [[-49.5, 26.4, 4], [-26.4, 62.7, 4.5], [-72.6, -23.1, 5], [-13.2, 105.6, 4], [-108.9, 36.3, 5], [-39.6, 95.7, 2.5], [-62.7, 56.1, 2], [-122, 72, 6], [-62, 126, 5], [-84, 48, 4], [-20, 122, 5], [-128, -70, 6], [-45, 80, 3],
+      [-100, -12, 5], [-49, -81, 4], [-60, -92, 5], [-70, 12, 3.5], [-5, 40, 3], [-110, 122, 4], [-36, -116, 4], [-92, -54, 3], [-20, 30, 2.5]],
+    minerio: [[-115, -50], [-118, -46], [-118, -55], [-114, -58], [-58, 112], [-54, 115], [-62, 116], [-55, 108]], gas: [[-108, -44], [-66, 108]], lagos: [[-118, 5, 10], [20, 100, 12]], lava: [[88, -5, 8], [30, -82, 6]] },
+  { id: 'caldeira', nome: 'Caldeira', txt: 'Vulcão ativo. O rio é de lava, só se passa pelas três pontes, e ele entra em erupção.', base: [-94, 90], rio: { amp: 20, onda: 40, pontes: [92, 0, -92], lava: 1 },
+    rochas: [[-58, 58, 5.5], [-66, 40, 4], [-40, 74, 4], [-122, 60, 6], [-118, 28, 5], [-92, 20, 6], [-86, 10, 4], [-70, -10, 4.5], [-104, -30, 5], [-126, -10, 5], [-48, 20, 3.5], [-20, 52, 3.5], [-30, 100, 5], [-22, 92, 4], [-52, 126, 6], [-12, 122, 5], [-126, 124, 5], [-125, -62, 6], [-6, 78, 3], [-78, -34, 3], [-36, 44, 2.5]],
+    minerio: [[-116, -40], [-120, -44], [-114, -48], [-119, -51], [-44, 112], [-39, 116], [-47, 118], [-40, 110]], gas: [[-108, -44], [-52, 113]], lagos: [], lava: [[-90, -10, 7], [-34, 60, 6.5], [-116, 4, 6], [-8, 104, 6]] },
+  { id: 'geleira', nome: 'Geleira', txt: 'Campo de gelo aberto, sem rio. Os lagos gelados cortam o centro em corredores.', base: [-98, 66],
+    rochas: [[-60, 88, 5], [-66, 78, 3.5], [-62, 36, 5], [-70, 28, 3.5], [-122, 30, 6], [-112, 20, 4], [-30, 112, 6], [-40, 104, 4], [-126, 100, 6], [-88, 122, 5], [-34, 58, 4.5], [-26, 50, 3], [-84, -14, 5], [-92, -22, 3.5], [-126, -34, 6], [-60, -52, 5], [-52, -60, 3.5], [-26, 14, 4], [-100, -88, 6], [-122, -120, 5], [-66, -112, 5], [-4, 72, 4], [-44, -8, 3]],
+    minerio: [[-116, -58], [-120, -62], [-115, -67], [-119, -71], [-58, 114], [-53, 118], [-62, 119], [-54, 111]], gas: [[-108, -62], [-67, 113]], lagos: [[-30, 32, 9], [-50, 6, 8], [-2, 44, 7], [-86, -46, 9], [-8, 108, 9]], lava: [] },
+  { id: 'pantano', nome: 'Pântano', txt: 'Mata fechada e água por todo lado. Rio estreito nas curvas, três pontes e muitos lagos.', base: [-86, 98], rio: { amp: 9, onda: 20, pontes: [104, 0, -104] },
+    rochas: [[-50, 72, 4], [-42, 82, 3], [-72, 52, 4.5], [-62, 46, 3], [-122, 84, 5], [-120, 48, 5], [-108, 40, 3.5], [-40, 122, 5], [-96, 8, 4.5], [-86, 0, 3], [-60, 14, 4], [-24, 58, 4], [-16, 92, 4], [-126, -30, 6], [-122, -60, 4], [-70, -26, 3.5], [-126, 126, 5], [-4, 124, 5], [-112, -92, 5]],
+    minerio: [[-112, -30], [-116, -26], [-111, -38], [-116, -43], [-24, 110], [-29, 114], [-19, 116], [-26, 118]], gas: [[-104, -34], [-34, 108]], lagos: [[-92, 26, 9], [-34, 96, 6], [-44, 48, 8], [-120, 6, 8], [-80, -14, 6]], lava: [] },
+];
+for (const M of MAPAS) {
+  const [bx, bz] = M.base, rio = M.rio; M.BASE = [[bx, bz], [-bx, -bz]]; M.ROCKS = mirror(M.rochas); M.LAGOS = mirror(M.lagos).map(l => [...l, 1]); /* o quarto valor avisa o caça que pode passar por cima */ M.LAVA = mirror(M.lava); M.rioLava = !!(rio && rio.lava);
+  // Minério: o anel da base primeiro (o bot conta com essa ordem), depois as expansões. Gás: exigido por tanques, caças e melhorias; o quarto valor marca o tipo.
+  const ore = mirror([...anel(M.BASE[0]), ...M.minerio.map(m => [...m, 1.3])]); M.GAS0 = ore.length;
+  M.NODES = ore.concat(mirror([[bx - 10.7, bz - 9, 1.6], [bx + 9, bz + 10.7, 1.6], ...M.gas.map(m => [...m, 1.6])]).map(n => [...n, 1]));
+  const off = s => rio.amp * Math.sin(s / rio.onda), RIO = M.RIO = []; if (rio) for (let s = RIO_S0; s <= -RIO_S0; s += RIO_PASSO) RIO.push([(s - off(s)) * q2, (s + off(s)) * q2]);
+  M.faixa = rio ? rio.amp + RIO_CHEIO + 5 : -1; // fora desta distância da diagonal não há rio
+  M.rioPerto = (x, z) => { // [distância até o meio do leito, ponto mais próximo]
+    if (!rio) return [1e9, x, z]; const i0 = Math.round(((x + z) * q2 - RIO_S0) / RIO_PASSO); let b = 1e9, bx = 0, bz = 0;
+    for (let i = Math.max(1, i0 - 9); i <= Math.min(RIO.length - 1, i0 + 10); i++) {
+      const [ax, az] = RIO[i - 1], dx = RIO[i][0] - ax, dz = RIO[i][1] - az, t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1), px = ax + dx * t, pz = az + dz * t, d = hyp(x - px, z - pz);
+      if (d < b) { b = d; bx = px; bz = pz; }
+    } return [b, bx, bz];
+  };
+  // Ponte: x, z no meio do rio; tx, tz seguem a correnteza; L é meio comprimento (de margem a margem), W meia largura.
+  M.PONTES = rio ? rio.pontes.map(s => { const d = rio.amp / rio.onda * Math.cos(s / rio.onda), l = hyp(1 - d, 1 + d); return { x: (s - off(s)) * q2, z: (s + off(s)) * q2, tx: (1 - d) / l, tz: (1 + d) / l, L: 22, W: 3 }; }) : [];
+  M.naPonte = (x, z) => M.PONTES.some(p => { const dx = x - p.x, dz = z - p.z; return Math.abs(dx * p.tx + dz * p.tz) < p.W && Math.abs(dz * p.tx - dx * p.tz) < p.L; });
+  M.noLeito = (x, z, d) => Math.abs(z - x) * q2 < M.faixa && M.rioPerto(x, z)[0] < d && !M.naPonte(x, z);
+  M.naAgua = (x, z) => !M.rioLava && M.noLeito(x, z, RIO_CALMO);
+  M.FIXO = new Uint8Array(G * G); for (const o of M.ROCKS.concat(M.LAGOS, M.LAVA)) marca(M.FIXO, o[0], o[1], o[2] + 1.1);
+  const leito = (g, d) => { for (let i = 0; i < G * G; i++) if (M.noLeito((i % G + .5) * CELL - HALF, ((i / G | 0) + .5) * CELL - HALF, d)) g[i] = 1; return g; };
+  if (M.rioLava) leito(M.FIXO, RIO_CALMO + 1.2); M.CHEIA = leito(M.FIXO.slice(), RIO_CHEIO + 1);
+}
 const num = (v, lim = HALF) => Number.isFinite(v) ? clamp(v, -lim, lim) : 0;
 const turn = (a, b, m) => { let d = (b - a) % (2 * Math.PI); if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; return a + clamp(d, -m, m); };
 const fwd = y => [-Math.sin(y), -Math.cos(y)];
@@ -116,7 +133,7 @@ function collide(u, r, solids) {
 }
 
 // Movimento em primeira pessoa. O cliente usa a mesma função para prever a própria posição.
-function driveStep(u, i, dt, solids) {
+function driveStep(u, i, dt, solids, M) {
   const D = u.D || DEF[u.t], px = u.x, pz = u.z; u.aim = i.yaw; u.pitch = i.pitch;
   if (u.t === 'moto') { // a moto acelera e freia; o corpo segue o mouse, mais devagar quanto maior a velocidade
     u.v = u.v || 0; const top = D.spd * (i.run ? 1.55 : 1.2);
@@ -137,19 +154,19 @@ function driveStep(u, i, dt, solids) {
       if (u.y > 0 || u.vy > 0) { u.vy -= 19 * dt; u.y += u.vy * dt; if (u.y <= 0) { u.y = 0; u.vy = 0; } }
     }
   }
-  if (!D.air && naAgua(px, pz)) { u.x = px + (u.x - px) * .6; u.z = pz + (u.z - pz) * .6; } // água pela canela atrasa
+  if (!D.air && M.naAgua(px, pz)) { u.x = px + (u.x - px) * .6; u.z = pz + (u.z - pz) * .6; } // água pela canela atrasa
   const ox = u.x, oz = u.z; collide(u, D.r, D.air ? solids.filter(s => !s[3] && u.y < s[2] * 1.3 + .6) : solids); // o caça passa por cima do que for mais baixo e dos lagos
   if (u.t === 'moto' && hyp(u.x - ox, u.z - oz) > .02) u.v *= .7; // batida perde velocidade
 }
 
 class Sim {
-  constructor(vazio, raca = [0, 1]) {
-    this.raca = raca; this.misseis = []; this.rads = [];
+  constructor(vazio, raca = [0, 1], mapa = 0) {
+    this.M = MAPAS[mapa] || MAPAS[0]; this.raca = raca; this.misseis = []; this.rads = [];
     this.ents = new Map(); this.nid = 1; this.time = 0; this.tick = 0; this.over = null;
     this.ore = [150, 150]; this.gas = [40, 40]; this.up = [{ arma: 0, couraca: 0 }, { arma: 0, couraca: 0 }]; this.ev = []; this.seen = [new Set(), new Set()]; this.drive = [null, null];
     this.bots = []; this.stats = [{ k: 0, l: 0 }, { k: 0, l: 0 }]; this.cx = []; this.cid = 1;
-    this.nodes = NODES.map(([x, z, r, g], i) => ({ i, x, z, r, g: g || 0, ore: g ? 3000 : 1500 }));
-    if (!vazio) BASE.forEach(([x, z], t) => {
+    this.nodes = this.M.NODES.map(([x, z, r, g], i) => ({ i, x, z, r, g: g || 0, ore: g ? 3000 : 1500 }));
+    if (!vazio) this.M.BASE.forEach(([x, z], t) => {
       const s = t ? -1 : 1;
       this.add('central', t, x, z, 1); this.add('quartel', t, x + 17 * s, z + 3 * s, 1);
       for (let i = 0; i < 5; i++) this.add('coletor', t, x - 7 * s, z + (i * 2 - 4) * s).order = { k: 'gather', n: t + i * 2 };
@@ -166,10 +183,10 @@ class Sim {
     this.ents.set(e.id, e); return e;
   }
   regrid() {
-    const s = this.solids = ROCKS.concat(LAGOS), n0 = s.length;
+    const s = this.solids = this.M.ROCKS.concat(this.M.LAGOS), n0 = s.length;
     for (const e of this.ents.values()) if (e.D.b) s.push([e.x, e.z, e.r]);
     for (const n of this.nodes) if (n.ore > 0) s.push([n.x, n.z, n.r]);
-    this.grid = (this.perigo ? CHEIA : FIXO).slice(); this.fields = new Map();
+    this.grid = (this.perigo ? this.M.CHEIA : this.M.FIXO).slice(); this.fields = new Map();
     for (let i = n0; i < s.length; i++) marca(this.grid, s[i][0], s[i][1], s[i][2] + 1.1);
   }
   cell(x, z) { return clamp((x + HALF) / CELL | 0, 0, G - 1) + clamp((z + HALF) / CELL | 0, 0, G - 1) * G; }
@@ -208,14 +225,14 @@ class Sim {
     }
     const d = hyp(dx, dz); if (d < .01) return;
     const y = face(dx, dz); u.yaw = turn(u.yaw, y, (u.t === 'tanque' ? 3 : 9) * dt);
-    const k = Math.min(d, D.spd * (D.air || !naAgua(u.x, u.z) ? 1 : .6) * dt * (u.t === 'tanque' && Math.abs(turn(u.yaw, y, 9) - u.yaw) > .8 ? .25 : 1)) / d;
+    const k = Math.min(d, D.spd * (D.air || !this.M.naAgua(u.x, u.z) ? 1 : .6) * dt * (u.t === 'tanque' && Math.abs(turn(u.yaw, y, 9) - u.yaw) > .8 ? .25 : 1)) / d;
     u.x += dx * k; u.z += dz * k; u.moving = 1;
   }
   can(u, e) { return !u.D.cura && !(u.D.noAir && e.D.air); }
   sight(u, e) {
     if (u.D.air || e.D.air) return true;
     const dx = e.x - u.x, dz = e.z - u.z, L = dx * dx + dz * dz || 1;
-    for (const r of ROCKS) { const t = clamp(((r[0] - u.x) * dx + (r[1] - u.z) * dz) / L, 0, 1); if (hyp(u.x + dx * t - r[0], u.z + dz * t - r[1]) < r[2] * .85) return false; } return true;
+    for (const r of this.M.ROCKS) { const t = clamp(((r[0] - u.x) * dx + (r[1] - u.z) * dz) / L, 0, 1); if (hyp(u.x + dx * t - r[0], u.z + dz * t - r[1]) < r[2] * .85) return false; } return true;
   }
   acquire(u, R) {
     let b = null, bd = 1e9;
@@ -253,7 +270,7 @@ class Sim {
     const ox = u.x, oy = u.y + D.eye, oz = u.z, c = Math.cos(pit), dx = -Math.sin(yaw) * c, dy = Math.sin(pit), dz = -Math.cos(yaw) * c;
     let t = a.range, hit = null, crit = 0; if (dy < 0) t = Math.min(t, -oy / dy); const A = dx * dx + dz * dz || 1e-6;
     const cyl = (x, z, r) => { const ax = ox - x, az = oz - z, B = ax * dx + az * dz, q = B * B - A * (ax * ax + az * az - r * r); return q < 0 ? -1 : (-B - Math.sqrt(q)) / A; };
-    for (const r of ROCKS) { const k = cyl(r[0], r[1], r[2] * .85); if (k > 0 && k < t && oy + dy * k < r[2] * 1.1) t = k; }
+    for (const r of this.M.ROCKS) { const k = cyl(r[0], r[1], r[2] * .85); if (k > 0 && k < t && oy + dy * k < r[2] * 1.1) t = k; }
     for (const e of this.ents.values()) if (e.team !== u.team) {
       const R = e.D.b ? e.r : Math.max(D.melee ? 1.3 : .8, e.r), k = cyl(e.x, e.z, R); if (k < 0 || k > t) continue; const y = oy + dy * k, top = { tanque: 3, bruto: 3.6, cria: 1.5, alvo: 2.4, moto: 1.8 }[e.t] || 2.25;
       if (!(e.D.b && e.t !== 'alvo' ? y < e.r * 1.4 : e.D.air ? Math.abs(y - e.y) < 1.4 : y - e.y < top && y > e.y - .1)) continue; // e.y conta o soldado no ar
@@ -292,7 +309,7 @@ class Sim {
   supply(team) { let s = 0, c = 0; for (const e of this.ents.values()) if (e.team === team) { if (e.D.b) { if (e.built >= 1) c += e.D.cap; for (const q of e.q) s += this.tab(team)[q].sup * (this.tab(team)[q].n || 1); } else s += e.D.sup; } return [s, Math.min(c, 100)]; }
   canPlace(t, x, z) {
     const r = DEF[t].r; if (Math.abs(x) > HALF - r - 2 || Math.abs(z) > HALF - r - 2) return false;
-    if (rioPerto(x, z)[0] < RIO_CHEIO + r + 2 || LAVA.some(l => hyp(l[0] - x, l[1] - z) < l[2] + r + 2)) return false;
+    if (this.M.rioPerto(x, z)[0] < RIO_CHEIO + r + 2 || this.M.LAVA.some(l => hyp(l[0] - x, l[1] - z) < l[2] + r + 2)) return false;
     return this.solids.every(s => hyp(s[0] - x, s[1] - z) > s[2] + r + 2.5);
   }
 
@@ -368,13 +385,13 @@ class Sim {
 
   unit(u, dt) {
     u.cd = Math.max(0, u.cd - dt); u.moving = 0; const D = u.D, o = u.order;
-    if (u.drive) { driveStep(u, u.drive, dt, this.solids); if (u.rl > 0 && (u.rl -= dt) <= 0) { u.rl = 0; const n = Math.min(ARMAS[u.arma].pente - u.mun[u.arma], u.res[u.arma]); u.mun[u.arma] += n; u.res[u.arma] -= n; u.recargas = (u.recargas || 0) + 1; } if (u.drive.fire && u.cd <= 1e-6) this.trigger(u); return; }
+    if (u.drive) { driveStep(u, u.drive, dt, this.solids, this.M); if (u.rl > 0 && (u.rl -= dt) <= 0) { u.rl = 0; const n = Math.min(ARMAS[u.arma].pente - u.mun[u.arma], u.res[u.arma]); u.mun[u.arma] += n; u.res[u.arma] -= n; u.recargas = (u.recargas || 0) + 1; } if (u.drive.fire && u.cd <= 1e-6) this.trigger(u); return; }
     if (D.air) u.y += clamp(9 - u.y, -6 * dt, 6 * dt);
-    else if (this.perigo && o.k !== 'attack' && !(D.army && this.ents.get(u.tg)) && Math.abs(u.z - u.x) * q2 < 38) { // alarme de cheia: sai do leito; quem está trocando tiro fica e arrisca
-      const [d, px, pz] = rioPerto(u.x, u.z);
-      if (d < RIO_CHEIO + 1.5 && !naPonte(u.x, u.z)) {
+    else if (this.perigo && o.k !== 'attack' && !(D.army && this.ents.get(u.tg)) && Math.abs(u.z - u.x) * q2 < this.M.faixa) { // alarme de cheia: sai do leito; quem está trocando tiro fica e arrisca
+      const [d, px, pz] = this.M.rioPerto(u.x, u.z);
+      if (d < RIO_CHEIO + 1.5 && !this.M.naPonte(u.x, u.z)) {
         let dx = u.x - px, dz = u.z - pz; const l = hyp(dx, dz); if (l < .05) { dx = u.team ? q2 : -q2; dz = -dx; } else { dx /= l; dz /= l; }
-        const k = Math.min(RIO_CHEIO + 2.5 - d, D.spd * 1.15 * dt * (naAgua(u.x, u.z) ? .6 : 1)); u.x += dx * k; u.z += dz * k; u.yaw = turn(u.yaw, face(dx, dz), 9 * dt); u.aim = turn(u.aim, u.yaw, 5 * dt); u.moving = 1; return;
+        const k = Math.min(RIO_CHEIO + 2.5 - d, D.spd * 1.15 * dt * (this.M.naAgua(u.x, u.z) ? .6 : 1)); u.x += dx * k; u.z += dz * k; u.yaw = turn(u.yaw, face(dx, dz), 9 * dt); u.aim = turn(u.aim, u.yaw, 5 * dt); u.moving = 1; return;
       }
     }
     if (o.k === 'trata' || (D.cura && (o.k === 'idle' || o.k === 'amove'))) {
@@ -425,7 +442,7 @@ class Sim {
   }
   step(dt) {
     if (this.over) return; this.time += dt; this.tick++;
-    const calmo = !!this.missao, perigo = rioPerigo(this.time, calmo); if (perigo !== !!this.perigo) { this.perigo = perigo; this.regrid(); } // na cheia o leito sai da rota
+    const M = this.M, calmo = !!this.missao || !M.rio, perigo = rioPerigo(this.time, calmo); if (perigo !== !!this.perigo) { this.perigo = perigo; this.regrid(); } // na cheia o leito sai da rota
     for (const b of this.bots) b.think(this, dt);
     for (const e of [...this.ents.values()]) {
       if (e.dead) continue; if (!e.D.b) { this.unit(e, dt); continue; }
@@ -448,8 +465,8 @@ class Sim {
     for (const u of us) if (!u.drive) collide(u, u.r, u.D.air ? [] : this.solids);
     const nv = rioNivel(this.time, calmo), larg = rioLargura(nv);
     for (const u of us) if (!u.D.air && !u.dead && u.y < .5) {
-      for (const l of LAVA) if (hyp(u.x - l[0], u.z - l[1]) < l[2] - .4) { this.ambiente(u, (this.raca[u.team] === 1 ? 8 : 22) * dt, 2); break; }
-      if (nv >= .6 && Math.abs(u.z - u.x) * q2 < 38 && rioPerto(u.x, u.z)[0] < larg - 1.5 /* na beirada é raso */ && !naPonte(u.x, u.z)) this.ambiente(u, (40 + u.D.hp * .1) * dt, 1);
+      if (M.LAVA.some(l => hyp(u.x - l[0], u.z - l[1]) < l[2] - .4) || (M.rioLava && M.noLeito(u.x, u.z, larg - .4))) this.ambiente(u, (this.raca[u.team] === 1 ? 8 : 22) * dt, 2);
+      if (nv >= .6 && !M.rioLava && M.noLeito(u.x, u.z, larg - 1.5) /* na beirada é raso */) this.ambiente(u, (40 + u.D.hp * .1) * dt, 1);
     }
     for (const e of this.ents.values()) if (!e.dead) { const calmo2 = this.time - (e.hit || -9); if (e.D.esc && calmo2 > 4 && e.esc < e.D.esc && !(e.built < 1)) e.esc = Math.min(e.D.esc, e.esc + e.D.esc * .16 * dt); if (e.D.regen && calmo2 > 5 && e.hp < e.D.hp && !(e.built < 1)) e.hp = Math.min(e.D.hp, e.hp + e.D.hp * e.D.regen * dt); }
     this.misseis = this.misseis.filter(m => { if (this.time < m.t) return true; this.explode(m); return false; });
@@ -481,9 +498,9 @@ class Bot {
   constructor(team, hard = 1) { this.team = team; this.hard = hard; this.t = 0; this.wave = [150, 85, 50][hard]; this.n = [4, 7, 10][hard]; }
   think(S, dt) {
     this.t -= dt; this.wave -= dt; if (this.t > 0) return; this.t = [2.6, 1, .5][this.hard];
-    const T = this.team, DT = S.tab(T), own = t => S.own(T, e => e.t === t), [bx, bz] = BASE[T], w = own('coletor'), c = own('central')[0]; if (!c) return;
+    const T = this.team, DT = S.tab(T), own = t => S.own(T, e => e.t === t), [bx, bz] = S.M.BASE[T], w = own('coletor'), c = own('central')[0]; if (!c) return;
     for (const u of w) if (u.order.k === 'idle') S.cmd(T, { k: 'gather', ids: [u.id], n: (T + (u.id % 6) * 2) });
-    if (w.length >= 6 && w.filter(u => u.order.k === 'gather' && S.nodes[u.order.n]?.g).length < 3) { const u = w.find(u => u.order.k === 'gather' && !S.nodes[u.order.n].g && !u.carry); if (u) S.cmd(T, { k: 'gather', ids: [u.id], n: GAS0 + T }); }
+    if (w.length >= 6 && w.filter(u => u.order.k === 'gather' && S.nodes[u.order.n]?.g).length < 3) { const u = w.find(u => u.order.k === 'gather' && !S.nodes[u.order.n].g && !u.carry); if (u) S.cmd(T, { k: 'gather', ids: [u.id], n: S.M.GAS0 + T }); }
     if (own('hangar').length && S.ore[T] > 330 && !c.q.length) S.cmd(T, { k: 'train', id: c.id, t: Math.random() < .5 ? 'arma' : 'couraca' });
     if (w.length < [8, 11, 14][this.hard] && !c.q.length) S.cmd(T, { k: 'train', id: c.id, t: 'coletor' });
     const want = ['quartel', 'fabrica', 'hangar'].find(t => !own(t).length) || (S.ore[T] > 450 ? ['quartel', 'fabrica', 'hangar'][Math.random() * 3 | 0] : S.time > 120 && own('torre').length < 2 + this.hard ? 'torre' : this.hard && S.time > 280 && !own('silo').length && S.gas[T] > 120 ? 'silo' : null);
@@ -508,6 +525,7 @@ class Bot {
   }
 }
 // ───────── Missões: roteiro em passos, rodando sobre a mesma simulação ─────────
+const BASE = MAPAS[0].BASE; // as missões acontecem no Vale do Rio
 const longe = (u, m) => !u || hyp(u.x - m[0], u.z - m[1]) > 4.5;
 const MISSOES = [
   { nome: 'Pouso de emergência', hora: 'noite', resumo: 'Soldado. Aprenda a atirar, recarregar e aguentar o enxame.', t: 'soldado', ini: [-70, -8], passos: [
@@ -565,7 +583,7 @@ class Missao {
   }
   estado() { const p = this.p; return { i: this.i, n: this.n, de: this.def.passos.length, txt: p ? p.txt : '', m: p && p.m, h: this.h ? this.h.id : 0, so: this.def.t ? 1 : 0, falta: p && p.limpa ? this.alvos.filter(e => !e.dead).length + this.fila.reduce((a, f) => a + f.n, 0) : 0, total: this.total, vivos: this.alvos.filter(e => !e.dead).slice(0, 30).map(e => [Math.round(e.x), Math.round(e.z)]), mortes: this.mortes }; }
 }
-const api = { RACAS, TAB, BOMBA, Sim, Bot, Missao, MISSOES, ARMAS, CAIXA, DEF, VIVOS, trata, TYPES, ROCKS, NODES, BASE, HALF, GAS0, driveStep, clamp, fwd,
-  RIO, PONTES, LAGOS, LAVA, RIO_CALMO, RIO_CHEIO, RIO_CICLO, rioOff, rioPerto, naPonte, naAgua, rioNivel, rioPerigo, rioLargura };
+const api = { RACAS, TAB, BOMBA, Sim, Bot, Missao, MISSOES, ARMAS, CAIXA, DEF, VIVOS, trata, TYPES, MAPAS, HALF, driveStep, clamp, fwd,
+  RIO_CALMO, RIO_CHEIO, RIO_CICLO, rioNivel, rioPerigo, rioLargura };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FV = api;
 })(globalThis);

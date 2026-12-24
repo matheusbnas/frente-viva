@@ -2,7 +2,8 @@
    A origem do estado é trocável: LocalNet (simulação no navegador) ou OnlineNet (servidor). */
 {
 'use strict';
-const { Sim, Bot, Missao, MISSOES, ARMAS, RACAS, TAB, BOMBA, DEF, VIVOS, trata, TYPES, ROCKS, NODES, BASE, HALF, driveStep, clamp, LAGOS, LAVA: POCAS, PONTES, RIO, RIO_CICLO, RIO_CHEIO, rioNivel, rioLargura, rioPerto } = FV;
+const { Sim, Bot, Missao, MISSOES, ARMAS, RACAS, TAB, BOMBA, DEF, VIVOS, trata, TYPES, MAPAS, HALF, driveStep, clamp, RIO_CICLO, RIO_CHEIO, rioNivel, rioLargura } = FV;
+let MAPA = MAPAS[0], { ROCKS, NODES, BASE, LAGOS, LAVA: POCAS, PONTES, RIO, rioPerto } = MAPA, TER = null, nodeMeshes = [], MENU = [0, 0]; // trocados por usaMapa
 const $ = i => document.getElementById(i), ONLINE = document.documentElement.dataset.online === '1';
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 // Cores por facção: Colônia, Basalto, Micélio e Auréola
@@ -11,13 +12,13 @@ let raca = [0, 1]; const minha = () => raca[team], DM = t => TAB[raca[team]][t];
 
 // ───────── Fontes de estado ─────────
 class LocalNet {
-  constructor(level, demo, missao = -1, rc) { this.missao = missao; this.raca = missao >= 0 ? MISSOES[missao].raca || [0, 1] : rc || [0, 1]; this.S = new Sim(missao >= 0, this.raca); if (missao >= 0) new Missao(this.S, missao); else this.S.bots = demo ? [new Bot(0, 1), new Bot(1, 1)] : [new Bot(1, level)]; this.demo = demo; this.team = 0; this.acc = 0; this.iv = .05; }
+  constructor(level, demo, missao = -1, rc, mapa = missao >= 0 ? 0 : MAPAS.indexOf(MAPA)) { this.mapa = mapa; this.missao = missao; this.raca = missao >= 0 ? MISSOES[missao].raca || [0, 1] : rc || [0, 1]; this.S = new Sim(missao >= 0, this.raca, mapa); if (missao >= 0) new Missao(this.S, missao); else this.S.bots = demo ? [new Bot(0, 1), new Bot(1, 1)] : [new Bot(1, level)]; this.demo = demo; this.team = 0; this.acc = 0; this.iv = .05; }
   send(c) { this.S.cmd(0, c); }
   update(dt) { this.acc = Math.min(this.acc + dt, .25); while (this.acc >= .05) { this.acc -= .05; this.S.step(.05); onSnap(this.S.snap(0, this.demo)); this.S.ev = []; } }
   close() {}
 }
 class OnlineNet {
-  constructor(ws, team, names) { this.ws = ws; this.team = team; this.names = names; this.iv = .1; }
+  constructor(ws, team, mapa) { this.mapa = mapa; this.ws = ws; this.team = team; this.iv = .1; }
   send(c) { if (this.ws.readyState === 1) this.ws.send(JSON.stringify(c)); }
   update() {}
   close() { this.ws.onclose = null; this.ws.close(); }
@@ -30,16 +31,20 @@ R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(50, 1, .08, 900);
 scene.fog = new THREE.Fog(lin('#a07d63'), 120, 420); scene.add(cam);
 const sky = new THREE.Mesh(new THREE.SphereGeometry(800, 32, 20), FVM.skyMat); scene.add(sky);
-const ENV = [0, 1].map(n => { const pm = new THREE.PMREMGenerator(R), s = new THREE.Scene(), k = FVM.skyMat.clone(); k.uniforms.env.value = 1; k.uniforms.noite.value = n; s.add(new THREE.Mesh(new THREE.SphereGeometry(50, 24, 16), k)); return pm.fromScene(s, .02).texture; });
+const ENV = {}, envDe = (id, n) => ENV[id + n] || (ENV[id + n] = (n => { const pm = new THREE.PMREMGenerator(R), s = new THREE.Scene(), k = FVM.skyMat.clone(); k.uniforms.env.value = 1; k.uniforms.noite.value = n; s.add(new THREE.Mesh(new THREE.SphereGeometry(50, 24, 16), k)); return pm.fromScene(s, .02).texture; })(n));
 const hemi = new THREE.HemisphereLight(lin('#9dbfca'), lin('#7d5a44'), .4); scene.add(hemi);
 const lamp = new THREE.SpotLight(lin('#fff3dc'), 0, 60, .42, .55, 1.6); lamp.position.set(.2, -.1, 0); lamp.target.position.set(0, 0, -10); cam.add(lamp, lamp.target); let lampOn = true, night = 0;
 const sun = new THREE.DirectionalLight(lin('#ffdcb4'), 2.7); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0005; sun.shadow.normalBias = .05;
 scene.add(sun, sun.target);
 function mood(n) { // 0: entardecer, 1: noite
-  night = n; scene.environment = ENV[n]; FVM.skyMat.uniforms.noite.value = n; sun.color.copy(lin(n ? '#8fb0dc' : '#ffdcb4')); sun.intensity = n ? .75 : 2.7; hemi.intensity = n ? .12 : .4; scene.fog.color.copy(lin(n ? '#1b2128' : '#a07d63'));
+  const t = TER.tema; night = n; scene.environment = envDe(MAPA.id, n); FVM.skyMat.uniforms.noite.value = n; sun.color.copy(lin(n ? '#8fb0dc' : t.sol[0])); sun.intensity = n ? .75 : t.sol[1]; hemi.color.copy(lin(t.hemi[0])); hemi.groundColor.copy(lin(t.hemi[1])); hemi.intensity = n ? .12 : t.hemi[2]; scene.fog.color.copy(lin(n ? '#1b2128' : t.neb));
 }
-const land = FVM.ground(HALF, ROCKS, NODES, BASE, FV), TER = FVM.terreno(FV); scene.add(land.mesh, FVM.scenery(HALF, ROCKS, NODES, BASE, FV), TER.group);
-const MENU = [PONTES[1].x, PONTES[1].z]; // o menu sobrevoa uma das pontes
+// Troca o cenário inteiro. d: relevo já calculado por FVM.mapa.gera(i)
+function usaMapa(i, d) {
+  if (TER && TER.i === i) return; if (TER) { scene.remove(TER.group); TER.fim(); }
+  MAPA = MAPAS[i]; ({ ROCKS, NODES, BASE, LAGOS, LAVA: POCAS, PONTES, RIO, rioPerto } = MAPA); TER = FVM.mapa.monta(i, d); scene.add(TER.group); nodeMeshes = TER.nos; lvS = faseRio = 0;
+  const m = PONTES[1] || { x: LAGOS[0][0] + 14, z: LAGOS[0][1] - 14 }; MENU = [m.x, m.z]; TER.detalhe(quality); // o menu sobrevoa uma ponte ou um lago
+}
 // Marcas de esteira e pneu no chão: um anel de decalques que some aos poucos
 const RAS = (() => {
   const N = 900, g = new THREE.PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2); const t = new THREE.InstancedBufferAttribute(new Float32Array(N).fill(-1e3), 1), k = new THREE.InstancedBufferAttribute(new Float32Array(N), 1); g.setAttribute('aT', t); g.setAttribute('aK', k); let i = 0, T = 0; const o = new THREE.Object3D(), u = { value: 0 };
@@ -49,7 +54,6 @@ const RAS = (() => {
   return { tempo(dt) { u.value = T += dt; }, poe(x, y, z, a, w, l, tipo) { o.position.set(x, y + .035, z); o.rotation.y = a; o.scale.set(w, 1, l); o.updateMatrix(); m.setMatrixAt(i, o.matrix); t.setX(i, T); k.setX(i, tipo); i = (i + 1) % N; m.instanceMatrix.needsUpdate = t.needsUpdate = k.needsUpdate = true; } };
 })();
 let lvS = 0, faseRio = 0; const aguaY = () => TER.altura(lvS); // nível do rio suavizado e altura da superfície
-const nodeMeshes = NODES.map((n, i) => { const m = FVM.nodeMesh(n, i); scene.add(m); return m; });
 const fire = new FVM.Particles(900, true), smoke = new FVM.Particles(1300, false); scene.add(smoke.m, fire.m);
 // Luzes de clarão reaproveitadas: quantidade fixa para não recompilar os materiais
 const flashes = [0, 1].map(() => { const l = new THREE.PointLight('#fff', 0, 26, 2); l.q = 11; scene.add(l); return l; }); let flashI = 0;
@@ -90,12 +94,12 @@ const NM = [{}, { coletor: 'Cavador', soldado: 'Lasca', tanque: 'Aríete', caca:
 // Rodas por facção: [peça, x, y, z, raio]. A moto da Colônia tem duas; o Rastro do Basalto é um anel só.
 const RODAS = { moto: [[['moto_roda', 0, .43, -.95, .43], ['moto_roda', 0, .43, .82, .43]], [['moto_roda', 0, .95, 0, .95]], [], [['moto_roda', 0, .95, 0, .95]]] }, rodas = (t, k) => (RODAS[t] || [])[k] || [];
 const paira = e => e.k === 3 || (e.k && e.t === 'medico'); // flutua em vez de andar
-const INF = t => !!DEF[t].inf, PERNAS = { soldado: [['perna', -.1, .9, 0], ['perna', .1, .9, 0]], cria: [['cria_perna', -.24, .82, -.34], ['cria_perna', .24, .82, -.34], ['cria_perna', -.26, .82, .38], ['cria_perna', .26, .82, .38]], bruto: [['bruto_perna', -.7, 1.4, 0], ['bruto_perna', .7, 1.4, 0]] }, pernas = (t, k) => INF(t) ? (k ? null : PERNAS.soldado) : PERNAS[t];
+const INF = t => !!DEF[t].inf, PERNAS = { soldado: [['perna', -.1, .9, 0], ['perna', .1, .9, 0]], cria: [['cria_perna', -.24, .82, -.34], ['cria_perna', .24, .82, -.34], ['cria_perna', -.26, .82, .38], ['cria_perna', .26, .82, .38]], bruto: [['bruto_perna', -.7, 1.4, 0], ['bruto_perna', .7, 1.4, 0]] }, pernas = (t, k) => INF(t) ? (k ? null : PERNAS.soldado) : t === 'bruto' && k > 1 ? null : PERNAS[t]; // o Colosso e o Juízo já trazem as pernas no corpo
 // Perna com joelho: coxa e canela em malhas separadas
 const perna = (q, t, l = '') => { const f = t === 'medico' ? '_m' : '', a = new THREE.Mesh(GEO['perna' + f + l][0], matOf(0)), b = new THREE.Mesh(GEO['canela' + f + l][0], matOf(0)); a.castShadow = b.castShadow = a.receiveShadow = b.receiveShadow = true; a.position.set(q * .1, .9, 0); a.rotation.order = 'YXZ'; b.position.y = -.42; b.rotation.x = -.18; a.add(b); a.can = b; return a; };
 // De perto usa o modelo detalhado; de longe, o leve. No máximo seis detalhados por vez.
 let pertos = 0;
-function detalhe(e, d, arma) { const lim = e.perto ? 11 : 9, p = (quality > 0 && d < lim && pertos < 6) || arma >= 0; if (p) pertos++; const n = arma > 0 && !e.k && e.t === 'soldado' ? e.t + '_g' + arma : e.t + (p ? '' : '_l'); if (e.geo === n) return; e.geo = n; e.perto = p; e.hull.geometry = GEO[n][e.k]; if (e.legs) { const f = (e.t === 'medico' ? '_m' : '') + (p ? '' : '_l'); for (const l of e.legs) { l.geometry = GEO['perna' + f][0]; l.can.geometry = GEO['canela' + f][0]; } } }
+function detalhe(e, d, arma) { const lim = e.perto ? 11 : 9, p = (quality > 0 && d < lim && pertos < 6) || arma >= 0; if (p) pertos++; const n = arma > 0 && !e.k && e.t === 'soldado' ? e.t + '_g' + arma : e.t + (p ? '' : '_l'); if (e.geo === n || !GEO[n]) return; e.geo = n; e.perto = p; e.hull.geometry = GEO[n][e.k]; if (e.legs) { const f = (e.t === 'medico' ? '_m' : '') + (p ? '' : '_l'); for (const l of e.legs) { l.geometry = GEO['perna' + f][0]; l.can.geometry = GEO['canela' + f][0]; } } }
 const nome = (t, tm) => NM[raca[tm]][t] || DEF[t].nome, ICON = {}, icone = (t, tm) => ICON[raca[tm] + t] || '';
 function portraits(ks) {
   const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(28, 4 / 3, .1, 100), b = new THREE.Box3(), z = V(), q = V(); s.background = new THREE.Color('#123036'); s.environment = scene.environment; const l = new THREE.DirectionalLight(lin('#ffd9ae'), 3), l2 = new THREE.DirectionalLight(lin('#58d8e0'), 1.1); l.position.set(-3, 5, -4); l2.position.set(4, 1, 2); s.add(l, l2);
@@ -105,7 +109,14 @@ function portraits(ks) {
   for (const k of ks) { ICON[k + 'arma'] = ICON[k + 'tanque']; ICON[k + 'couraca'] = ICON[k + 'soldado']; } R.outputEncoding = enc; R.toneMapping = tm;
 }
 // Modelos e retratos de uma facção nova só são montados quando ela entra em jogo
-function prepara(rc, faz, aviso) { const f = rc.filter(k => !ICON[k + 'soldado']); if (!f.length) return faz(); if (aviso) aviso.textContent = 'Preparando ' + f.map(k => RACAS[k].nome).join(' e '); setTimeout(() => { for (const k of f) FVM.monta(k); portraits(f); resize(); faz(); }, 60); }
+// e o terreno de um mapa novo é calculado na hora, fora da linha principal
+let preparando = false;
+async function prepara(rc, mapa, faz, aviso) {
+  const f = rc.filter(k => !ICON[k + 'soldado']), troca = !TER || TER.i !== mapa; if (preparando) return; if (!f.length && !troca) return faz(); preparando = true;
+  try { if (aviso) aviso.textContent = 'Preparando ' + [...f.map(k => RACAS[k].nome), ...(troca ? [MAPAS[mapa].nome] : [])].join(' e '); const d = troca && await FVM.mapa.gera(mapa); await new Promise(ok => setTimeout(ok, 60));
+    await FVM.modelos(f); if (f.length) { portraits(f); resize(); } if (troca) usaMapa(mapa, d); } finally { preparando = false; }
+  faz();
+}
 
 // ───────── Estado do cliente ─────────
 let net, team = 0, mode = 'menu', S = null, E = new Map(), sel = new Set(), groups = {}, fx = [], solids = ROCKS.concat(LAGOS), W = 0, H = 0, quality = 2;
@@ -130,7 +141,7 @@ function onSnap(s) {
     if (!e) {
       const t = TYPES[r[1]], k = raca[r[2]], D = TAB[k][t]; e = { id, t, D, k, team: r[2], x: r[3], y: r[4], z: r[5], yaw: r[6], aim: r[7], m: new THREE.Group(), a: 0 };
       const mk = (n, p = e.m) => { const m = new THREE.Mesh(GEO[n][k] || GEO[n][0], matOf(k)); m.castShadow = m.receiveShadow = true; p.add(m); return m; }; e.hull = mk(t);
-      if (INF(t)) { e.hull.rotation.order = 'YXZ'; if (!k) e.legs = [-1, 1].map(q => { const l = perna(q, t, '_l'); e.hull.add(l); return l; }); } else if (pernas(t, k)) e.legs = pernas(t, k).map(([n, x, y, z]) => { const l = mk(n, e.hull); l.position.set(x, y, z); return l; }); if (t === 'central') e.spin = mk('central_gira'); if (t === 'torre') e.tur = mk('torre2'); if (D.b && t !== 'alvo') land.pad(id + ':' + r[3], r[3], r[5], D.r);
+      if (INF(t)) { e.hull.rotation.order = 'YXZ'; if (!k) e.legs = [-1, 1].map(q => { const l = perna(q, t, '_l'); e.hull.add(l); return l; }); } else if (pernas(t, k)) e.legs = pernas(t, k).map(([n, x, y, z]) => { const l = mk(n, e.hull); l.position.set(x, y, z); return l; }); if (t === 'central') e.spin = mk('central_gira'); if (t === 'torre') e.tur = mk('torre2'); if (D.b && t !== 'alvo') FVM.mapa.pad(id + ':' + r[3], r[3], r[5], D.r);
       if (t === 'tanque') e.tur = mk('tanque2'); if (RODAS[t]) e.wheels = rodas(t, k).map(([n, x, y, z, r]) => { const w = mk(n, e.hull); w.position.set(x, y, z); w.r = r; return w; });
       if (t === 'coletor') { e.cr = new THREE.Mesh(crystal, mats.metal); e.cr.position.set(0, 2, .5); e.m.add(e.cr); }
       e.m.position.set(e.x, e.y, e.z); scene.add(e.m); E.set(id, e); if (novo && !D.b) e.team === team ? fala(t, 'p', e) : falaIni(e, 'v');
@@ -165,7 +176,7 @@ function boom(x, y, z, k, pal = HOT) {
   fire.emit({ x, y, z, l: .13, a: k * 2, b: k * 6, c: [8, 7, 5], o: .8 });
   for (let i = 0; i < 7 + k * 6; i++) fire.emit({ x: x + RN(k * .8), y: y + RN(k * .4), z: z + RN(k * .8), vx: RN(k * 6), vy: Math.random() * k * 4, vz: RN(k * 6), l: .3 + Math.random() * .45, a: k * .9, b: k * 2.3, c: pal[0], d: pal[1], f: 3 });
   for (let i = 0; i < 4 + k * 4; i++) puff(x, y, z, k * 1.5, SMK, 2.2, .7); for (let i = 0; i < 4 + k * 2; i++) { const a = Math.random() * 6.3, s = k * 5; smoke.emit({ x, y: .3, z, vx: Math.cos(a) * s, vz: Math.sin(a) * s, vy: .3, l: 1.1, a: k * .6, b: k * 2, c: DUST, o: .45, f: 2.5 }); }
-  sparks(x, y, z, 8 + k * 8, 11 * Math.sqrt(k) + 4, pal); flash(x, y + 1.5, z, pal === HOT ? '#ffb060' : CLUZ[PAL.indexOf(pal)] || '#ffb060', 5 + k * 3); if (y < 4) land.scorch(x, z, k * 1.9);
+  sparks(x, y, z, 8 + k * 8, 11 * Math.sqrt(k) + 4, pal); flash(x, y + 1.5, z, pal === HOT ? '#ffb060' : CLUZ[PAL.indexOf(pal)] || '#ffb060', 5 + k * 3); if (y < 4) FVM.mapa.scorch(x, z, k * 1.9);
   const d = cam.position.distanceTo(V(x, y, z)); if (fp && d < 40) shake = Math.max(shake, k * .5 * (1 - d / 40));
 }
 // Destroços: pedaços da unidade voam, quicam, soltam fumaça ou brasa e afundam no chão depois de um tempo
@@ -216,7 +227,7 @@ function bombaEv(v) {
     tip(tm === team ? 'Lançamento confirmado. Impacto em ' + q + ' segundos.' : 'Alerta nuclear! Tire suas tropas do círculo vermelho.', 7); sirene(); return;
   }
   const [, , , x, z] = v, lp = fp || C, d = Math.hypot(x - lp.x, z - lp.z); BOM = BOM.filter(b => { if (Math.hypot(b.x - x, b.z - z) > 1) return true; scene.remove(b.m, b.r, b.r2); return false; });
-  RAD.push({ x, z, t: BOMBA.rad }); CLR = calm ? .22 : clamp(1.15 - d / 150, .25, 1); shake = calm ? 0 : Math.max(shake, 2.6 * clamp(1.2 - d / 130, .1, 1)); flash(x, 9, z, '#ffd9a0', 34, 150, 1.5); land.scorch(x, z, BOMBA.raio * .95); land.scorch(x + 2, z - 1, BOMBA.raio * .6); sound('bomba', V(x, 4, z), 3);
+  RAD.push({ x, z, t: BOMBA.rad }); CLR = calm ? .22 : clamp(1.15 - d / 150, .25, 1); shake = calm ? 0 : Math.max(shake, 2.6 * clamp(1.2 - d / 130, .1, 1)); flash(x, 9, z, '#ffd9a0', 34, 150, 1.5); FVM.mapa.scorch(x, z, BOMBA.raio * .95); FVM.mapa.scorch(x + 2, z - 1, BOMBA.raio * .6); sound('bomba', V(x, 4, z), 3);
   const w = new THREE.Mesh(ringG, ondaM()); w.rotation.x = -Math.PI / 2; w.position.set(x, .8, z); scene.add(w); fx.push({ m: w, life: 1.5, t: 0, s: 1, grow: BOMBA.raio * 1.5, some: .7 });
   for (let i = 0; i < 46; i++) { const a = Math.random() * 6.3, e = Math.random() * 1.4, q = 5 + Math.random() * 13; fire.emit({ x: x + RN(5), y: 2 + Math.random() * 4, z: z + RN(5), vx: Math.cos(a) * Math.cos(e) * q, vy: Math.sin(e) * q * .9 + 2, vz: Math.sin(a) * Math.cos(e) * q, l: .9 + Math.random() * 1.1, a: 5, b: 10 + Math.random() * 6, c: [8, 5.5, 2.4], d: [2.2, .35, .04], f: 2 }); }
   for (let i = 0; i < 40; i++) { const a = i / 40 * 6.283; smoke.emit({ x: x + Math.cos(a) * 3, y: .8, z: z + Math.sin(a) * 3, vx: Math.cos(a) * 24, vy: .6, vz: Math.sin(a) * 24, l: 2.4 + Math.random(), a: 3, b: 8, c: DUST, o: .5, f: 1.5 }); }
@@ -332,10 +343,10 @@ function cenario(dt, now) {
   // vento: rajadas lentas; sopra mais no alto e menos entre as rochas
   const raj = .5 + .3 * Math.sin(s * .37) + .2 * Math.sin(s * .91 + 2), alto = clamp((fp ? fp.y || 0 : C.h) / 60, 0, 1); vai(CEN.vento.g.gain, (.09 + .12 * raj) * (.75 + .6 * alto) * (1 - .45 * pedras(x0, z0)), .5); vai(CEN.vento.f.frequency, 260 + 330 * raj, .6);
   // água: rio, mais forte e grave na cheia, ou lago mais próximo
-  const [, rx, rz] = rioPerto(x0, z0), nv = rioNivel(S.t, !!S.m); let av = perto(Math.max(0, ouvido(rx, rz) - rioLargura(nv)), 60 + nv * 50) * (.26 + .24 * nv), ax = rx, az = rz;
-  for (const [x, z, r] of LAGOS) { const v = perto(Math.max(0, ouvido(x, z) - r), 40) * .1; if (v > av) { av = v; ax = x; az = z; } } por('agua', av * (.9 + .1 * Math.sin(s * 1.7)), ax, 0, az); vai(CEN.agua.f.frequency, 1100 - 450 * nv);
+  const [, rx, rz] = rioPerto(x0, z0), nv = MAPA.rio ? rioNivel(S.t, !!S.m) : 0; let av = !MAPA.rio || MAPA.rioLava ? 0 : perto(Math.max(0, ouvido(rx, rz) - rioLargura(nv)), 60 + nv * 50) * (.26 + .24 * nv), ax = rx, az = rz;
+  if (MAPA.id !== 'geleira') for (const [x, z, r] of LAGOS) { const v = perto(Math.max(0, ouvido(x, z) - r), 40) * .1; if (v > av) { av = v; ax = x; az = z; } } por('agua', av * (.9 + .1 * Math.sin(s * 1.7)), ax, 0, az); vai(CEN.agua.f.frequency, 1100 - 450 * nv);
   // lava: ronco contínuo e bolhas
-  const l = POCAS.reduce((a, b) => Math.hypot(a[0] - x0, a[1] - z0) - a[2] < Math.hypot(b[0] - x0, b[1] - z0) - b[2] ? a : b); por('lava', perto(Math.max(0, ouvido(l[0], l[1]) - l[2]), 55) * .5, l[0], 0, l[1]);
+  const l = [...POCAS, ...(MAPA.rioLava ? [[rx, rz, rioLargura(nv)]] : [])].reduce((a, b) => Math.hypot(a[0] - x0, a[1] - z0) - a[2] < Math.hypot(b[0] - x0, b[1] - z0) - b[2] ? a : b, [0, 9999, 1]); por('lava', perto(Math.max(0, ouvido(l[0], l[1]) - l[2]), 55) * .5, l[0], 0, l[1]);
   if ((bolhaT -= passo) < 0) { bolhaT = .12 + Math.random() * .5; estalo(l[0] + RN(l[2]), 0, l[1] + RN(l[2]), 55, .22, (g, v, t) => { const o = AC.createOscillator(), f = 70 + Math.random() * 90; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 2.6, t + .13); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(v, t + .03); g.gain.exponentialRampToValueAtTime(.0005, t + .16); o.connect(g); o.start(t); o.stop(t + .18); }); }
   // base: zumbido do prédio pronto mais próximo e marteladas nas obras em andamento
   let bp = null, bd = 1e9; const obras = []; for (const e of E.values()) if (e.D.b && e.t !== 'alvo') { const d = Math.max(0, ouvido(e.x, e.z) - e.D.r); if (e.st >= 1) { if (d < bd) { bd = d; bp = e; } } else if (e.team === team && e.x2 && e.x2[2]) obras.push(e); }
@@ -485,7 +496,7 @@ addEventListener('keyup', ev => { keys[ev.code] = 0; }); addEventListener('blur'
 let feitas = []; try { feitas = JSON.parse(localStorage.getItem('fv-missoes') || '[]'); } catch (e) {}
 function missionList() { $('miss').innerHTML = MISSOES.map((m, i) => `<button data-m="${i}"><b>${i + 1}. ${m.nome}</b><small>${feitas.includes(i) ? 'Concluída. ' : ''}${m.resumo}</small></button>`).join(''); }
 $('miss').onclick = ev => { const b = ev.target.closest('button'); if (b) { audio(); b.blur(); play(+b.dataset.m); } };
-function play(i) { prepara(MISSOES[i].raca || [0, 1], () => { missionList(); joga(i); }, document.querySelector(`#miss [data-m="${i}"] b`)); }
+function play(i) { prepara(MISSOES[i].raca || [0, 1], 0, () => { missionList(); joga(i); }, document.querySelector(`#miss [data-m="${i}"] b`)); }
 function joga(i) { start(new LocalNet(1, false, i)); mood(MISSOES[i].hora === 'noite' ? 1 : 0); tip(''); if (MISSOES[i].t) { try { const p = gl.requestPointerLock(); p && p.catch && p.catch(() => {}); } catch (e) {} } }
 function missionSnap(m) {
   if (!M || M.n !== m.n) { $('obj').hidden = !m.txt; $('objt').textContent = m.txt; $('objn').textContent = `Objetivo ${Math.min(m.n + 1, m.de)} de ${m.de}`; if (M) { click(0, 1500); click(.12, 2100); } }
@@ -510,7 +521,7 @@ function act(a, t) {
 $('cmds').addEventListener('click', ev => { const b = ev.target.closest('button'); if (b) { audio(); act(b.dataset.a, b.dataset.t); b.blur(); } });
 function ui() {
   if (!S) return; $('ore').textContent = S.ore; $('gas').textContent = S.gas; $('sup').textContent = S.s + '/' + S.c; const t = S.t | 0; $('clock').textContent = (t / 60 | 0) + ':' + String(t % 60).padStart(2, '0');
-  { const p = S.t % RIO_CICLO, n = Math.ceil(150 - p), al = p >= 150 && p < 196; $('rio').hidden = !!S.m; $('rion').textContent = p < 150 ? 'cheia em ' + (n / 60 | 0) + ':' + String(n % 60).padStart(2, '0') : p < 165 ? 'alarme' : al ? 'cheia' : 'baixando'; $('rion').className = al ? 'low' : ''; }
+  { const p = S.t % RIO_CICLO, n = Math.ceil(150 - p), al = p >= 150 && p < 196; $('rio').hidden = !!S.m || !MAPA.rio; $('rion').textContent = p < 150 ? 'cheia em ' + (n / 60 | 0) + ':' + String(n % 60).padStart(2, '0') : p < 165 ? 'alarme' : al ? 'cheia' : 'baixando'; $('rion').className = al ? 'low' : ''; }
   if (fp) { const e = E.get(fp.id); if (e) $('hpb').style.width = e.hp / e.D.hp * 100 + '%'; if (S.w) { $('mun').textContent = S.w[2] > 0 ? 'Recarregando' : S.w[1]; $('pen').textContent = S.w[2] > 0 ? '' : '/ ' + (S.w[3] < 0 ? '∞' : S.w[3]); $('mun').className = S.w[1] <= ARMAS[S.w[0]].pente * .25 || !S.w[3] ? 'low' : ''; } $('cdb').style.width = (1 - Math.min(1, S.cd / fp.D.cdt)) * 100 + '%'; return; }
   pintaGrupos();
   const L = [...sel].map(i => E.get(i)).filter(Boolean), b = bld(), own = L.length && L[0].team === team, btn = (a, n, s, h, t = '', dis = 0) => `<button data-a="${a}" data-t="${t}" ${h && 'ZXCVBN'.includes(h) ? 'data-h' : ''} class="${a === 'enter' ? 'go' : t ? 'pic' : ''}" ${dis ? 'disabled' : ''}>${t ? `<img src="${icone(t, team)}" alt="">` : ''}<span>${n}<small>${s}</small></span>${t ? `<kbd>${h}</kbd>` : ''}</button>`;
@@ -532,15 +543,23 @@ $('prox').onclick = () => play(net.missao + 1);
 $('again').onclick = $('quit').onclick = () => { if (fp) leave(); start(new LocalNet(1, true)); if (ONLINE) me(); };
 $('snd').onclick = () => { muted = !muted; if (muted) { calaVoz(); calaIni(); } $('snd').textContent = 'Som: ' + (muted ? 'desligado' : 'ligado'); $('snd').blur(); };
 $('qual').onclick = () => { auto = 1; seen = 0; quality = (quality + 1) % 3; setQ(); $('qual').blur(); };
-function setQ() { $('qual').textContent = 'Gráfico: ' + ['leve', 'médio', 'alto'][quality]; sun.castShadow = quality > 0; for (const k in mats) mats[k].needsUpdate = true; land.mesh.material.needsUpdate = true; bloom.enabled = quality > 0; aoP.enabled = quality > 1 && R.capabilities.isWebGL2; { const n = quality > 1 ? 4096 : 2048; if (sun.shadow.mapSize.x !== n) { sun.shadow.mapSize.set(n, n); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } } } resize(); }
+function setQ() { $('qual').textContent = 'Gráfico: ' + ['leve', 'médio', 'alto'][quality]; sun.castShadow = quality > 0; for (const k in mats) mats[k].needsUpdate = true; if (TER) TER.detalhe(quality); bloom.enabled = quality > 0; aoP.enabled = quality > 1 && R.capabilities.isWebGL2; { const n = quality > 1 ? 4096 : 2048; if (sun.shadow.mapSize.x !== n) { sun.shadow.mapSize.set(n, n); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } } } resize(); }
 $('lv').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; level = +b.dataset.l; for (const x of $('lv').children) x.setAttribute('aria-pressed', x === b); };
 const btns = () => document.querySelectorAll('#play,#miss button'); btns().forEach(b => b.disabled = true);
-FVM.loading.onProgress = (u, a, b) => { $('play').textContent = `Carregando ${a} de ${b}`; }; FVM.loading.onLoad = () => { for (const i of [1, 2, 3]) setTimeout(() => GEO['soldado_g' + i], 1500 * i); $('play').textContent = 'Jogar contra o bot'; btns().forEach(b => b.disabled = false); }; FVM.loading.onError = u => console.warn('textura ausente', u); if (FVM.loading.pronto) FVM.loading.onLoad();
-$('play').onclick = () => { audio(); $('play').blur(); const rc = [...FAC]; prepara(rc, () => { $('play').textContent = 'Jogar contra o bot'; start(new LocalNet(level, false, -1, rc)); }, $('play')); };
+let fotosOk = false; const libera = () => { if (!fotosOk || !$('play').dataset.ok) return; $('play').textContent = 'Jogar contra o bot'; btns().forEach(b => b.disabled = false); };
+FVM.loading.onProgress = (u, a, b) => { if (!fotosOk) $('play').textContent = `Carregando ${a} de ${b}`; }; FVM.loading.onLoad = () => { fotosOk = true; libera(); }; FVM.loading.onError = u => console.warn('textura ausente', u); if (FVM.loading.pronto) FVM.loading.onLoad();
+$('play').onclick = () => { audio(); $('play').blur(); const rc = [...FAC]; prepara(rc, MAPASEL, () => { $('play').textContent = 'Jogar contra o bot'; start(new LocalNet(level, false, -1, rc, MAPASEL)); }, $('play')); };
 // Escolha das facções, guardada no navegador. As duas são sempre diferentes.
 let FAC = [0, 2]; try { const f = JSON.parse(localStorage.getItem('fv-faccoes') || '[0,2]'); if (f.length === 2 && f.every(k => RACAS[k]) && f[0] !== f[1]) FAC = f; } catch (e) {}
 function pintaFac() { for (const q of [0, 1]) $('fac' + q).innerHTML = RACAS.map((r, k) => `<button data-k="${k}" aria-pressed="${FAC[q] === k}" style="--c:${COR[k]}" ${q && k === FAC[0] ? 'disabled' : ''}>${r.nome}</button>`).join(''); $('fact').textContent = RACAS[FAC[0]].txt; }
-for (const q of [0, 1]) $('fac' + q).onclick = ev => { const b = ev.target.closest('button'); if (!b) return; const k = +b.dataset.k; if (!q && FAC[1] === k) FAC[1] = FAC[0]; FAC[q] = k; try { localStorage.setItem('fv-faccoes', JSON.stringify(FAC)); } catch (e) {} pintaFac(); $('fac' + q).children[k].focus(); }; pintaFac();
+for (const q of [0, 1]) $('fac' + q).onclick = ev => { const b = ev.target.closest('button'); if (!b) return; const k = +b.dataset.k; if (!q && FAC[1] === k) FAC[1] = FAC[0]; FAC[q] = k; try { localStorage.setItem('fv-faccoes', JSON.stringify(FAC)); } catch (e) {} pintaFac(); pintaMapa(); $('fac' + q).children[k].focus(); }; pintaFac();
+// Escolha do mapa, com uma planta desenhada a partir dos próprios dados
+let MAPASEL = 0; try { const m = +localStorage.getItem('fv-mapa'); if (MAPAS[m]) MAPASEL = m; } catch (e) {}
+function planta(M) { const t = FVM.mapa.TEMA[M.id], cv = document.createElement('canvas'), n = cv.width = cv.height = 120, x = cv.getContext('2d'), k = n / (2 * HALF), p = v => (v + HALF) * k, c = (o, r, f) => { x.fillStyle = f; x.beginPath(); x.arc(p(o[0]), p(o[1]), r * k, 0, 7); x.fill(); };
+  x.fillStyle = t.mini[0]; x.fillRect(0, 0, n, n); x.lineCap = 'round'; if (M.rio) { x.strokeStyle = M.rioLava ? '#ff6a20' : '#4f9aa0'; x.lineWidth = 6; x.beginPath(); M.RIO.forEach((r, i) => x[i ? 'lineTo' : 'moveTo'](p(r[0]), p(r[1]))); x.stroke(); }
+  for (const l of M.LAGOS) c(l, l[2], M.id === 'geleira' ? '#6fa3c0' : '#4f9aa0'); for (const l of M.LAVA) c(l, l[2], '#ff6a20'); for (const r of M.ROCKS) c(r, r[2], t.mini[1]); for (const o of M.NODES) c(o, 2.4, o[3] ? '#7dff7a' : '#9fefff'); x.strokeStyle = '#e0d2b0'; x.lineWidth = 3; for (const b of M.PONTES) { x.beginPath(); x.moveTo(p(b.x - b.tz * 15), p(b.z + b.tx * 15)); x.lineTo(p(b.x + b.tz * 15), p(b.z - b.tx * 15)); x.stroke(); } c(M.BASE[0], 7, COR[FAC[0]]); c(M.BASE[1], 7, COR[FAC[1]]); return cv; }
+function pintaMapa() { $('mapa').replaceChildren(...MAPAS.map((M, i) => { const b = document.createElement('button'); b.dataset.m = i; b.setAttribute('aria-pressed', i === MAPASEL); b.append(planta(M), M.nome); return b; })); $('mapat').textContent = MAPAS[MAPASEL].txt; }
+$('mapa').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; MAPASEL = +b.dataset.m; try { localStorage.setItem('fv-mapa', MAPASEL); } catch (e) {} pintaMapa(); $('mapa').children[MAPASEL].focus(); FVM.mapa.gera(MAPASEL); /* já vai calculando */ }; pintaMapa();
 const inv = $('inv'), sens = $('sens'), saveOpt = () => { OPT = { sens: +sens.value, inv: inv.checked }; $('sensv').textContent = OPT.sens.toFixed(2).replace('.', ',') + '×'; try { localStorage.setItem('fv-mouse', JSON.stringify(OPT)); } catch (e) {} };
 inv.checked = !!OPT.inv; sens.value = OPT.sens; inv.onchange = sens.oninput = saveOpt; saveOpt();
 $('touch').hidden = !matchMedia('(pointer:coarse)').matches || matchMedia('(any-pointer:fine)').matches;
@@ -558,15 +577,15 @@ function find() {
   if (wsq) { wsq.onclose = null; wsq.close(); wsq = null; $('find').textContent = 'Jogar online'; return msg(''); } audio();
   const ws = wsq = new WebSocket(location.origin.replace('http', 'ws') + '/ws'); $('find').textContent = 'Cancelar busca'; msg('Conectando');
   const off = t => { wsq = null; $('find').textContent = 'Jogar online'; msg(t); };
-  ws.onopen = () => ws.send(JSON.stringify({ k: 'queue', code: $('code').value.trim() }));
-  ws.onmessage = ev => { const d = JSON.parse(ev.data); if (d.k === 'wait') msg('Procurando adversário'); else if (d.k === 'start') { off(''); start(new OnlineNet(ws, d.team)); tip(`${d.names[0]} contra ${d.names[1]}`, 4); } else if (d.k === 'snap') { if (net.ws === ws) onSnap(d.s); } else if (d.k === 'info') { mode === 'menu' ? msg(d.t) : tip(d.t, 5); } };
+  ws.onopen = () => ws.send(JSON.stringify({ k: 'queue', mapa: MAPASEL, code: $('code').value.trim() }));
+  ws.onmessage = ev => { const d = JSON.parse(ev.data); if (d.k === 'wait') msg('Procurando adversário'); else if (d.k === 'start') { off('Preparando ' + MAPAS[d.mapa].nome); prepara([0, 1], d.mapa, () => { msg(''); if (ws.readyState > 1) return msg('Conexão perdida. Clique em Jogar online para voltar à partida.'); start(new OnlineNet(ws, d.team, d.mapa)); tip(`${d.names[0]} contra ${d.names[1]}: ${MAPA.nome}`, 4); }); } else if (d.k === 'snap') { if (net.ws === ws) onSnap(d.s); } else if (d.k === 'info') { mode === 'menu' ? msg(d.t) : tip(d.t, 5); } };
   ws.onclose = () => { if (net.ws === ws) { if (!ended) { start(new LocalNet(1, true)); msg('Conexão perdida. Clique em Jogar online para voltar à partida.'); } } else off('Conexão encerrada'); };
 }
 if (ONLINE) { $('online').hidden = false; $('auth').onsubmit = e => { e.preventDefault(); auth('login'); }; $('reg').onclick = () => auth('register'); $('logout').onclick = async () => { await api('logout', {}); me(); }; $('find').onclick = find; me(); }
 
 // ───────── Quadro a quadro ─────────
 const ov = $('ov'), X = ov.getContext('2d'), mx = miniMap.getContext('2d'), rings = [];
-function resize() { W = innerWidth; H = innerHeight; const d = Math.min(devicePixelRatio || 1, [.8, 1.25, 2][quality]) * auto; R.setPixelRatio(d); R.setSize(W, H, false); comp.setPixelRatio(d); comp.setSize(W, H); bloom.setSize(W * d / 2, H * d / 2); { const a = Math.max(2, W * d / 2 | 0), b = Math.max(2, H * d / 2 | 0); AO.prof.setSize(a, b); AO.rt.setSize(a, b); AO.q.material.uniforms.px.value.set(1 / a, 1 / b); grade.uniforms.px.value.set(1 / (W * d), 1 / (H * d)); } fire.m.material.uniforms.h.value = smoke.m.material.uniforms.h.value = H * d; const o = Math.min(devicePixelRatio || 1, 2); ov.width = W * o; ov.height = H * o; X.setTransform(o, 0, 0, o, 0, 0); cam.aspect = W / H; cam.updateProjectionMatrix(); }
+function resize() { W = innerWidth; H = innerHeight; const d = Math.min(devicePixelRatio || 1, [.8, 1.25, 2][quality]) * auto; R.setPixelRatio(d); R.setSize(W, H, false); comp.setPixelRatio(d); comp.setSize(W, H); bloom.setSize(W * d / 2, H * d / 2); { const a = Math.max(2, W * d / 2 | 0), b = Math.max(2, H * d / 2 | 0); AO.prof.setSize(a, b); AO.rt.setSize(a, b); AO.q.material.uniforms.px.value.set(1 / a, 1 / b); grade.uniforms.px.value.set(1 / (W * d), 1 / (H * d)); } fire.m.material.uniforms.h.value = smoke.m.material.uniforms.h.value = H * d; if (TER && TER.clima) TER.clima.material.uniforms.h.value = H * d; const o = Math.min(devicePixelRatio || 1, 2); ov.width = W * o; ov.height = H * o; X.setTransform(o, 0, 0, o, 0, 0); cam.aspect = W / H; cam.updateProjectionMatrix(); }
 addEventListener('resize', resize);
 const la = (a, b, t) => { let d = (b - a) % 6.28319; if (d > Math.PI) d -= 6.28319; if (d < -Math.PI) d += 6.28319; return a + d * t; };
 let ghost = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, .4, 20), new THREE.MeshBasicMaterial({ transparent: true, opacity: .5 })), gt = null; scene.add(ghost);
@@ -610,7 +629,7 @@ function frame(dt, now) {
   if (fp) {
     const inp = { f: (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0), s: (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), up: (keys.Space ? 1 : 0) - (keys.KeyC ? 1 : 0), run: !!(keys.ShiftLeft || keys.ShiftRight), yaw: yaw + recY, pitch: pitch + recP, fire: firing, mira: zoom > .6 };
     if (!document.pointerLockElement) { if (mouse.x < 30) yaw += 1.6 * dt; if (mouse.x > W - 30) yaw -= 1.6 * dt; } // sem captura do mouse, a borda gira a visão
-    driveStep(fp, inp, dt, solids); const e = E.get(fp.id);
+    driveStep(fp, inp, dt, solids, MAPA); const e = E.get(fp.id);
     if (e && now - fp.born > 250) { const dx = e.to[0] - fp.x, dy = INF(fp.t) && Math.abs(e.to[1] - fp.y) < 3 ? 0 : e.to[1] - fp.y, dz = e.to[2] - fp.z, d = Math.hypot(dx, dy, dz), k = d > 6 ? 1 : Math.min(1, 2.5 * dt); fp.x += dx * k; fp.y += dy * k; fp.z += dz * k; if (d > 6) fp.yaw = e.to[3]; if (fp.t === 'tanque' || fp.t === 'moto') fp.yaw = la(fp.yaw, e.to[3], k); }
     if (now - lastDrive > 45) { lastDrive = now; net.send({ k: 'drive', ...inp, w: want, rec: reload }); reload = 0; }
     recP *= Math.exp(-7 * dt); recY *= Math.exp(-7 * dt); bloomC *= Math.exp(-6 * dt); crit = Math.max(0, crit - dt); const canAim = fp.D.armas && aiming && !fp.rl && !inp.run; zoom += ((canAim || (aiming && fp.t === 'tanque') ? 1 : 0) - zoom) * Math.min(1, dt * 13); fp.sw = Math.max(0, (fp.sw || 0) - dt * 4.5);
@@ -652,9 +671,9 @@ function frame(dt, now) {
 }
 // Rio: nível suavizado para o shader, aviso de cheia com sirene
 function rio(dt) {
-  const calmo = !S || !!S.m, alvo = calmo ? 0 : rioNivel(S.t, false); lvS += (alvo - lvS) * Math.min(1, dt * 2.5); TER.nivel(lvS, dt);
+  const calmo = !S || !!S.m || !MAPA.rio, alvo = calmo ? 0 : rioNivel(S.t, false); lvS += (alvo - lvS) * Math.min(1, dt * 2.5); TER.nivel(lvS, dt);
   const p = S ? S.t % RIO_CICLO : 0, fase = calmo ? 0 : p < 150 ? 0 : p < 165 ? 1 : p < 196 ? 2 : 0;
-  if (fase !== faseRio) { if (mode !== 'menu') { if (fase === 1) { tip('Alarme de cheia: o rio vai encher. Tire as tropas do leito ou atravesse pelas pontes.', 6); sirene(); } else if (fase === 2) tip('Cheia! Quem ficar no leito se afoga.', 4); else if (faseRio === 2) tip('O rio baixou. Dá para atravessar de novo.', 3); } faseRio = fase; }
+  if (fase !== faseRio) { if (mode !== 'menu') { if (fase === 1) { tip(MAPA.rioLava ? 'Alarme de erupção: o rio de lava vai transbordar. Tire as tropas da margem ou fique nas pontes.' : 'Alarme de cheia: o rio vai encher. Tire as tropas do leito ou atravesse pelas pontes.', 6); sirene(); } else if (fase === 2) tip(MAPA.rioLava ? 'Erupção! A lava queima quem ficar na margem.' : 'Cheia! Quem ficar no leito se afoga.', 4); else if (faseRio === 2) tip(MAPA.rioLava ? 'A lava baixou. A margem está livre.' : 'O rio baixou. Dá para atravessar de novo.', 3); } faseRio = fase; }
 }
 function sirene() { if (!AC || muted) return; const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain(); o.type = 'triangle'; for (let i = 0; i < 3; i++) { o.frequency.setValueAtTime(480, t + i * 1.1); o.frequency.linearRampToValueAtTime(820, t + i * 1.1 + .55); o.frequency.linearRampToValueAtTime(480, t + i * 1.1 + 1.1); } g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.05, t + .25); g.gain.setValueAtTime(.05, t + 3); g.gain.linearRampToValueAtTime(0, t + 3.3); o.connect(g).connect(AC.destination); o.start(t); o.stop(t + 3.4); }
 function drawFog() {
@@ -662,11 +681,11 @@ function drawFog() {
   for (const e of E.values()) if (e.team === team) { const x = (e.x + HALF) * fk, y = (e.z + HALF) * fk, r = e.D.vis * fk, g = fogX.createRadialGradient(x, y, r * .82, x, y, r); g.addColorStop(0, '#000'); g.addColorStop(1, '#0000'); fogX.fillStyle = g; fogX.fillRect(x - r, y - r, r * 2, r * 2); } fogT.needsUpdate = true;
 }
 function drawMap() {
-  const k = 184 / (2 * HALF), p = v => (v + HALF) * k, c = (x, z, r, f) => { mx.fillStyle = f; mx.beginPath(); mx.arc(p(x), p(z), r, 0, 7); mx.fill(); }; mx.fillStyle = '#8a5638'; mx.fillRect(0, 0, 184, 184);
-  mx.lineCap = mx.lineJoin = 'round'; mx.strokeStyle = lvS > .5 ? '#5f9296' : '#2f6468'; mx.lineWidth = Math.max(3, 2 * rioLargura(lvS) * k); mx.beginPath(); RIO.forEach(([x, z], i) => mx[i ? 'lineTo' : 'moveTo'](p(x), p(z))); mx.stroke();
-  for (const l of LAGOS) c(l[0], l[1], l[2] * k, '#2f6468'); for (const l of POCAS) c(l[0], l[1], l[2] * k, '#ff6a20');
+  const k = 184 / (2 * HALF), p = v => (v + HALF) * k, c = (x, z, r, f) => { mx.fillStyle = f; mx.beginPath(); mx.arc(p(x), p(z), r, 0, 7); mx.fill(); }; mx.fillStyle = TER.tema.mini[0]; mx.fillRect(0, 0, 184, 184);
+  mx.lineCap = mx.lineJoin = 'round'; mx.strokeStyle = MAPA.rioLava ? '#ff6a20' : lvS > .5 ? '#5f9296' : '#2f6468'; mx.lineWidth = Math.max(3, 2 * rioLargura(lvS) * k); mx.beginPath(); RIO.forEach(([x, z], i) => mx[i ? 'lineTo' : 'moveTo'](p(x), p(z))); mx.stroke();
+  for (const l of LAGOS) c(l[0], l[1], l[2] * k, MAPA.id === 'geleira' ? '#6fa3c0' : '#2f6468'); for (const l of POCAS) c(l[0], l[1], l[2] * k, '#ff6a20');
   mx.strokeStyle = '#e0d2b0'; mx.lineWidth = 3.5; for (const b of PONTES) { mx.beginPath(); mx.moveTo(p(b.x - b.tz * b.L), p(b.z + b.tx * b.L)); mx.lineTo(p(b.x + b.tz * b.L), p(b.z - b.tx * b.L)); mx.stroke(); }
-  for (const r of ROCKS) c(r[0], r[1], r[2] * k, '#3f2721'); NODES.forEach((n, i) => S.n[i] > 0 && c(n[0], n[1], 2.2, n[3] ? '#7dff7a' : '#9fefff')); mx.drawImage(fogC, 0, 0, 184, 184);
+  for (const r of ROCKS) c(r[0], r[1], r[2] * k, TER.tema.mini[1]); NODES.forEach((n, i) => S.n[i] > 0 && c(n[0], n[1], 2.2, n[3] ? '#7dff7a' : '#9fefff')); mx.drawImage(fogC, 0, 0, 184, 184);
   for (const c of CR.values()) { mx.fillStyle = c.k ? '#ffd77a' : '#8dff8a'; mx.fillRect(p(c.position.x) - 2, p(c.position.z) - 2, 4, 4); }
   for (const e of E.values()) { mx.fillStyle = COR[e.k]; if (e.D.b) { const s = e.D.r * k * 1.6; mx.fillRect(p(e.x) - s / 2, p(e.z) - s / 2, s, s); } else c(e.x, e.z, e.t === 'soldado' || e.t === 'coletor' ? 2 : 3, mx.fillStyle); }
   for (const b of BOM) { mx.strokeStyle = '#ff3a1c'; mx.lineWidth = 2.5; mx.beginPath(); mx.arc(p(b.x), p(b.z), BOMBA.raio * k, 0, 7); mx.stroke(); }
@@ -693,13 +712,12 @@ function hud(now, dt) {
       X.save(); X.translate(px, py); X.rotate(Math.PI / 4); X.lineWidth = 5; X.strokeStyle = '#061417aa'; X.strokeRect(-7, -7, 14, 14); X.lineWidth = 2; X.strokeStyle = cor; X.strokeRect(-7, -7, 14, 14); X.restore(); X.font = '600 15px "Saira Condensed",sans-serif'; X.textAlign = 'center'; X.lineWidth = 3; X.strokeStyle = '#061417cc'; X.strokeText((d | 0) + ' m', px, py + 28); X.fillStyle = cor; X.fillText((d | 0) + ' m', px, py + 28); }
   }
 }
-missionList(); portraits([0, 1]); resize(); setQ(); start(new LocalNet(1, true)); for (let i = 0; i < 1500; i++) net.S.step(.05); net.S.ev = []; // a abertura já mostra uma batalha em andamento
-if (net.S.over) start(new LocalNet(1, true));
-let last = performance.now(), run = true;
+// Primeiro o relevo do mapa escolhido; depois a abertura, que já mostra uma batalha em andamento
+let last = 0, run = true;
+Promise.all([FVM.mapa.gera(MAPASEL), FVM.modelos([])]).then(([d]) => { usaMapa(MAPASEL, d); mood(0); missionList(); portraits([0, 1]); resize(); setQ(); start(new LocalNet(1, true)); for (let i = 0; i < 1500; i++) net.S.step(.05); net.S.ev = []; if (net.S.over) start(new LocalNet(1, true)); $('play').dataset.ok = 1; libera(); last = performance.now(); requestAnimationFrame(loop); });
 function loop(now) { if (!run) return; requestAnimationFrame(loop); const dt = clamp((now - last) / 1000, 0, .1); last = now; frame(dt, now);
   // Ajuste automático: se o quadro demora, sai do gráfico alto, depois reduz a resolução e por fim vai para o leve
   if (++seen > 40 && !document.hidden) { slow = slow * .96 + dt * 1000 * .04; if (slow > 27) { seen = 0; slow = 16; if (quality > 1) { quality = 1; setQ(); } else if (auto > .62) { auto *= .84; resize(); } else if (quality > 0) { quality--; auto = .85; setQ(); } } } }
-requestAnimationFrame(loop);
 // Gancho para testes automatizados
 window.__fv = { R, scene, stop() { run = false; }, tick(n = 1, dt = .05) { for (let i = 0; i < n; i++) frame(dt, performance.now()); }, enter, leave, get s() { return { mode, fp, S, sel, E, C, net }; }, look(a, b) { yaw = a; pitch = b; }, fire(v) { firing = v; }, key(k, v) { keys[k] = v; } };
 }

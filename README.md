@@ -47,9 +47,18 @@ Selecione uma unidade e aperte E para entrar nela. Dentro da unidade:
 - **Cenário:** vento, rio (mais forte na cheia), lava, máquinas da base e marteladas nas obras, mais altos conforme você se aproxima.
 - **Obra parada:** se o Coletor sair no meio da construção, selecione um Coletor e clique com o direito no prédio, ou selecione o prédio e use "Retomar obra". Continua de onde parou, sem pagar de novo.
 
-## Mapa
+## Mapas
 
-O mapa tem 260 por 260 metros. As bases ficam em cantos opostos, e cada lado tem duas expansões de minério e gás.
+Escolha no menu, antes de "Jogar contra o bot". No online vale o mapa de quem criou a sala. As missões se passam sempre no Vale do Rio.
+
+| Mapa | O que muda |
+|---|---|
+| **Vale do Rio** | Deserto, com o rio que enche e inunda a várzea. |
+| **Caldeira** | O rio é de lava: só se atravessa pelas pontes, e na erupção ela queima quem estiver na margem. |
+| **Geleira** | Neve e lagos congelados, sem rio no meio. |
+| **Pântano** | Lama, musgo e rio que inunda. |
+
+Cada mapa tem 260 por 260 metros. As bases ficam em cantos opostos, e cada lado tem duas expansões de minério e gás.
 
 - **Rio:** corta o mapa na diagonal, entre as duas bases. Raso, ele só atrasa quem atravessa. A cada 3 min 20 s ele enche e inunda toda a várzea, cerca de 19 metros para cada lado: toca uma sirene, você tem 15 segundos para sair do vale, e quem ficar lá se afoga. As tropas sem ordem saem sozinhas; quem estiver trocando tiro fica e corre o risco. As duas pontes ficam sempre secas, e durante a cheia as rotas passam por elas. A barra de cima mostra quanto falta para a próxima cheia. Nas missões o rio fica calmo.
 - **Lagos:** ninguém atravessa a pé, mas o caça passa por cima.
@@ -84,18 +93,28 @@ Pontos importantes:
 | Arquivo | Função |
 |---|---|
 | `public/sim.js` | Regras, armas (`ARMAS`), caixas de suprimento (`CAIXA`), unidades (`DEF`), facções (`RACAS`), bomba (`BOMBA`), bot e missões (`MISSOES`). Roda no servidor e no navegador. |
-| `public/escultura.js` | Ferramenta que transforma formas matemáticas em malhas lisas. |
-| `public/tropa.js` | Tropa a pé da Colônia e do Basalto, armas e mãos. |
-| `public/facoes.js` | Modelos do Micélio e da Auréola, montados só quando a facção entra em jogo, e os silos. |
-| `public/models.js` | Materiais em camadas, modelos, terreno, céu e partículas. |
+| `public/mapa.js` | Cenário de cada mapa: chão, lava, água, gelo, plantas e pedras. |
+| `public/terreno.js` | Relevo dos mapas: C compilado para WebAssembly. Gerado, não edite. |
+| `public/modelos.js` | Carrega os modelos prontos de `public/a/modelos0.bin` a `modelos3.bin`, um por facção. |
+| `public/models.js` | Materiais em camadas, céu, partículas e acabamento da imagem. |
+| `modelos/` | Esculturas das unidades e prédios em código: `escultura.js` (ferramenta), `maquinas.js`, `tropa.js` e `facoes.js`. O navegador não lê esta pasta. |
+| `ferramentas/terreno.c` | Erosão, sombra de contato e luz da lava. |
+| `ferramentas/assa.js` | Refina as esculturas e grava os arquivos `.bin`. |
 | `public/game.js` | Câmera, primeira pessoa, efeitos, som e interface. |
 | `public/a/` | Texturas, sons e vozes (`voz/`). |
 | `public/vozes.js` | Índice das falas, gerado por `ferramentas/vozes.py`, onde ficam os textos e timbres. Os efeitos de monstro estão em `ferramentas/criaturas.py`. |
 | `server.js` | Contas, sessões, salas e ranking (SQLite). |
 
+## Mudar modelos ou relevo
+
+O jogo já vem com os arquivos gerados. Só refaça se mexer na origem:
+
+- **Modelos** (pasta `modelos/`): `npm install --no-save meshoptimizer` e depois `node ferramentas/assa.js`. Leva uns três minutos e usa vários núcleos. Para uma facção só, passe o número dela, de 0 a 3.
+- **Relevo** (`ferramentas/terreno.c`): `pip install ziglang` e depois `python ferramentas/terreno.py`.
+
 ## Créditos
 
-Texturas: ambientCG (Ground054, Ground103, Rock058, Concrete047A, Metal063, Metal055A), CC0. Sons de disparo: The Free Firearm Sound Library, CC0. Vozes: sintetizadas com Piper, modelos pt_BR faber e cadu (dados CC0), com textos originais. Motor 3D: Three.js, MIT. Os arquivos CC0 foram obtidos pelo repositório petroulacl/fps-asset-kit.
+Texturas: ambientCG (Ground054, Ground103, Rock058, Concrete047A, Metal063, Metal055A, Snow014, Ice003, Ground068, Ground106, Lava001), CC0. Sons de disparo: The Free Firearm Sound Library, CC0. Vozes: sintetizadas com Piper, modelos pt_BR faber e cadu (dados CC0), com textos originais. Motor 3D: Three.js, MIT. Os arquivos CC0 foram obtidos pelo repositório petroulacl/fps-asset-kit.
 
 ## Antes de abrir ao público
 
