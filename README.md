@@ -14,6 +14,12 @@ Selecione uma unidade e aperte E para entrar nela. Dentro da unidade:
 - **Moto:** a Fábrica treina motos rápidas e baratas, só com minério. Pilotando, W acelera, S freia, Shift dá turbo e o mouse guia e mira. Na Colônia é uma moto blindada; no Basalto é o Rastro, um monociclo de pedra e lava.
 - Em "Controles", no menu, dá para inverter o eixo vertical do mouse e ajustar a sensibilidade.
 
+## Grupos, conserto e cura
+
+- **Grupos:** Ctrl + 1 a 9 salva a seleção. O número chama o grupo, e dois toques levam a câmera até ele. Shift + número acrescenta a seleção ao grupo. Os grupos aparecem acima do painel e também podem ser clicados.
+- **Conserto:** o Coletor conserta tanques, motos, caças, outros Coletores e prédios. Selecione um Coletor e clique com o direito na máquina avariada, ou aperte R e escolha. Com a máquina selecionada, T chama o Coletor mais próximo. O conserto completo custa 25% do minério da peça; depois dele, o Coletor volta a coletar.
+- **Médico:** treinado no Quartel por 75 de minério (no Basalto, é o Âmbar). Cura sozinho a tropa a pé que estiver por perto, de graça, e não ataca. Em primeira pessoa, aponte para o aliado ferido e segure o botão.
+
 ## Vozes e obras
 
 - **Vozes:** cada unidade responde com voz própria ao ser selecionada, receber ordens, entrar na fila de treino e ficar pronta. Clicar várias vezes na mesma unidade irrita ela. A voz sai de onde a unidade está: muda de lado e de volume com a distância e ecoa perto das rochas. A tecla M desliga o som.
@@ -24,7 +30,7 @@ Selecione uma unidade e aperte E para entrar nela. Dentro da unidade:
 
 O mapa tem 260 por 260 metros. As bases ficam em cantos opostos, e cada lado tem duas expansões de minério e gás.
 
-- **Rio:** corta o mapa na diagonal, entre as duas bases. Raso, ele só atrasa quem atravessa. A cada 3 min 20 s ele enche: toca uma sirene, você tem 15 segundos para sair do leito, e quem ficar lá se afoga. As tropas sem ordem saem sozinhas; quem estiver trocando tiro fica e corre o risco. As duas pontes ficam sempre secas, e durante a cheia as rotas passam por elas. A barra de cima mostra quanto falta para a próxima cheia. Nas missões o rio fica calmo.
+- **Rio:** corta o mapa na diagonal, entre as duas bases. Raso, ele só atrasa quem atravessa. A cada 3 min 20 s ele enche e inunda toda a várzea, cerca de 19 metros para cada lado: toca uma sirene, você tem 15 segundos para sair do vale, e quem ficar lá se afoga. As tropas sem ordem saem sozinhas; quem estiver trocando tiro fica e corre o risco. As duas pontes ficam sempre secas, e durante a cheia as rotas passam por elas. A barra de cima mostra quanto falta para a próxima cheia. Nas missões o rio fica calmo.
 - **Lagos:** ninguém atravessa a pé, mas o caça passa por cima.
 - **Lava:** queima quem pisa. O Basalto aguenta bem mais que a Colônia. Não dá para construir perto da lava nem no leito do rio.
 
@@ -57,7 +63,9 @@ Pontos importantes:
 | Arquivo | Função |
 |---|---|
 | `public/sim.js` | Regras, armas (`ARMAS`), caixas de suprimento (`CAIXA`), unidades (`DEF`), bot e missões (`MISSOES`). Roda no servidor e no navegador. |
-| `public/models.js` | Materiais, modelos, terreno, céu e partículas. |
+| `public/escultura.js` | Ferramenta que transforma formas matemáticas em malhas lisas. |
+| `public/tropa.js` | Soldado, Médico, armas e mãos. |
+| `public/models.js` | Materiais em camadas, modelos, terreno, céu e partículas. |
 | `public/game.js` | Câmera, primeira pessoa, efeitos, som e interface. |
 | `public/a/` | Texturas, sons e vozes (`voz/`). |
 | `public/vozes.js` | Índice das falas, gerado por `ferramentas/vozes.py`, onde ficam os textos e timbres. |

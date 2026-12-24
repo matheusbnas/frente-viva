@@ -29,7 +29,7 @@ input{font:16px Saira,sans-serif;color:var(--ink);background:#071a1e;border:1px 
 #menu section{background:var(--pan);width:min(440px,100%);padding:clamp(20px,4vh,44px) clamp(20px,3vw,40px);overflow-y:auto;display:flex;flex-direction:column;gap:12px}#menu section>:first-child{margin-top:auto}#menu section>:last-child{margin-bottom:auto}#menu summary{cursor:pointer;min-height:32px;font-weight:600}
 #menu h1{font-size:clamp(40px,6vw,60px);font-weight:800;line-height:.92;margin:0}
 #menu p{margin:0;color:var(--dim)}
-.lv{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.lv button[aria-pressed=true]{background:var(--ink);color:var(--pan)}
+.lv{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.lv button[aria-pressed=true]{background:var(--ink);color:var(--pan)}.fac{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.fac button{font-size:16px;padding:4px 2px;border-bottom:4px solid var(--c)}.fac button[aria-pressed=true]{background:var(--ink);color:var(--pan)}.rot{font-weight:600;font-size:15px;margin-bottom:-8px}
 #menu .go{font-size:24px;min-height:56px}
 dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0;font-size:15px}dt{font-weight:600}dd{margin:0;color:var(--dim)}
 #miss{display:grid;gap:6px}#miss button{text-align:left;padding:8px 14px;line-height:1.2}#miss b{display:block;font-size:20px}#miss small{font:400 14px Saira,sans-serif;color:var(--dim)}
@@ -42,9 +42,11 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0;font-size:1
   <h1>Frente Viva</h1>
   <p>Comande a base de cima. Quando quiser, entre em qualquer unidade e lute em primeira pessoa.</p>
   <div id="miss"></div>
+  <div class="rot">Sua facção</div><div class="fac" id="fac0" role="group" aria-label="Sua facção"></div><p id="fact" style="font-size:15px"></p>
+  <div class="rot">Inimigo</div><div class="fac" id="fac1" role="group" aria-label="Facção inimiga"></div>
   <div class="lv" id="lv"><button data-l="0" aria-pressed="false">Fácil</button><button data-l="1" aria-pressed="true">Normal</button><button data-l="2" aria-pressed="false">Difícil</button></div>
   <button class="go" id="play">Jogar contra o bot</button>
-  <details><summary>Controles</summary><dl><dt>Botão esquerdo</dt><dd>selecionar, arrastar para grupo</dd><dt>Botão direito</dt><dd>mover, atacar, coletar</dd><dt>E</dt><dd>entrar na unidade e sair dela</dd><dt>1 a 4, R</dt><dd>trocar de arma, recarregar</dd><dt>Tab</dt><dd>pular para a próxima unidade</dd><dt>WASD</dt><dd>mover a câmera ou pilotar</dd><dt>Espaço</dt><dd>pular (soldado)</dd><dt>V</dt><dd>alternar primeira e terceira pessoa</dd><dt>F, N</dt><dd>lanterna, visão noturna na luneta</dd></dl>
+  <details><summary>Controles</summary><dl><dt>Botão esquerdo</dt><dd>selecionar, arrastar para grupo</dd><dt>Botão direito</dt><dd>mover, atacar, coletar</dd><dt>Ctrl + 1 a 9</dt><dd>salvar o grupo selecionado; o número chama de volta</dd><dt>R, T</dt><dd>consertar ou curar alguém; chamar socorro para a seleção</dd><dt>E</dt><dd>entrar na unidade e sair dela</dd><dt>1 a 4, R</dt><dd>trocar de arma, recarregar</dd><dt>Tab</dt><dd>pular para a próxima unidade</dd><dt>WASD</dt><dd>mover a câmera ou pilotar</dd><dt>Espaço</dt><dd>pular (soldado)</dd><dt>V</dt><dd>alternar primeira e terceira pessoa</dd><dt>F, N</dt><dd>lanterna, visão noturna na luneta</dd></dl>
     <div class="opt"><label><input type="checkbox" id="inv"> Inverter o eixo vertical do mouse</label><label>Sensibilidade <input type="range" id="sens" min="0.4" max="2.5" step="0.05" aria-describedby="sensv"><span id="sensv"></span></label></div></details>
   <p id="touch" hidden>O jogo pede teclado e mouse. Abra no computador para jogar.</p>
   <div id="online" hidden>
@@ -60,8 +62,9 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0;font-size:1
 #top b{font-size:24px}#top #rion{font-size:18px}#rion.low{color:#ff6a48}#top span i{font-style:normal;color:var(--dim);font-size:14px;margin-right:6px}#top .r{margin-left:auto;display:flex;gap:6px}#top button{font-size:16px;min-height:36px;padding:2px 12px}
 #map{left:0;bottom:0;width:196px;height:196px;background:#071a1e;border:6px solid var(--pan);cursor:crosshair}
 #card{left:196px;right:0;bottom:0;background:var(--pan);padding:10px 14px;display:flex;gap:14px;align-items:center;min-height:104px;flex-wrap:wrap}
+#grupos{position:absolute;left:8px;bottom:calc(100% + 6px);display:flex;gap:4px}#grupos button{position:relative;width:62px;height:46px;padding:0;overflow:hidden;min-height:0;border:2px solid transparent}#grupos .on{border-color:var(--go)}#grupos img{width:100%;height:100%;object-fit:cover;display:block}#grupos kbd{position:absolute;left:0;top:0;background:#061417e0;font:600 14px Saira,sans-serif;padding:0 6px}#grupos b{position:absolute;right:4px;bottom:4px;font-size:16px;line-height:1;text-shadow:0 1px 3px #000}#grupos i{position:absolute;left:0;bottom:0;height:3px;background:#6fe08a}
 #info{flex:1 1 150px}#info b{font-size:24px;line-height:1.1;display:block}#info span{color:var(--dim);font-size:15px}
-#cmds{display:flex;gap:6px;flex-wrap:wrap}#cmds button{display:grid;text-align:left;line-height:1.1;padding:8px 12px;min-height:56px}#cmds small{font:400 13px Saira,sans-serif;opacity:.9;display:block}#cmds i{font-style:normal;font-weight:600}#cmds .o{color:var(--ore)}#cmds .g{color:var(--gas);margin-left:8px}
+#cmds{display:flex;gap:6px;flex-wrap:wrap}#cmds button{display:grid;text-align:left;line-height:1.1;padding:8px 12px;min-height:56px}#cmds small{font:400 13px Saira,sans-serif;opacity:.9;display:block}#cmds i{font-style:normal;font-weight:600}#cmds .nuc{background:#a32a12}#cmds .nuc:hover{background:#c23a1c}#cmds .o{color:var(--ore)}#cmds .g{color:var(--gas);margin-left:8px}
 #cmds .pic{padding:0;width:104px;overflow:hidden;position:relative;align-content:start}#cmds .pic img{width:104px;height:58px;object-fit:cover;display:block}#cmds .pic span{padding:4px 8px 6px;font-size:16px}#cmds kbd{position:absolute;right:0;top:0;background:#061417cc;font:600 13px Saira,sans-serif;padding:1px 6px}
 #pic{width:112px;height:84px;object-fit:cover;border-radius:3px;flex:none}
 #tip{left:50%;top:60px;transform:translateX(-50%);background:var(--ink);color:var(--pan);padding:8px 16px;border-radius:4px;font-weight:600;max-width:min(560px,92vw);text-align:center;pointer-events:none}
@@ -80,14 +83,17 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0;font-size:1
   <div id="tip" role="status"></div>
   <div id="obj" hidden><span id="objn"></span><b id="objt" role="status"></b><span id="objc"></span></div>
   <canvas id="map" width="184" height="184"></canvas>
-  <div id="card"><img id="pic" alt="" hidden><div id="info"></div><div id="cmds"></div></div>
+  <div id="card"><div id="grupos"></div><img id="pic" alt="" hidden><div id="info"></div><div id="cmds"></div></div>
   <div id="fp" hidden><div class="hp"><b id="fpn"></b><div class="bar"><i id="hpb"></i></div><div class="bar" style="height:6px"><i id="cdb"></i></div></div><div id="wp"><div class="am"><span id="mun" style="all:unset"></span> <small id="pen"></small></div><div><span>1 Fuzil</span><span>2 Escopeta</span><span>3 Agulha</span><span>4 Morteiro</span></div></div><div class="keys" id="fpk"></div></div>
   <div id="end" hidden><div><h2 id="endt"></h2><span id="ends" class="big" style="font-size:22px"></span><button class="go" id="prox" hidden>Próxima missão</button><button id="again">Voltar ao menu</button></div></div>
 </div>
 <script src="three.min.js"></script>
 <script src="post.js"></script>
 <script src="sim.js"></script>
+<script src="escultura.js"></script>
 <script src="models.js"></script>
+<script src="tropa.js"></script>
+<script src="facoes.js"></script>
 <script src="vozes.js"></script>
 <script src="game.js"></script>
 </body>
