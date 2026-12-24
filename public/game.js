@@ -89,6 +89,7 @@ const NM = [{}, { coletor: 'Cavador', soldado: 'Lasca', tanque: 'Aríete', caca:
   { coletor: 'Servo', soldado: 'Vigília', medico: 'Graça', cria: 'Centelha', moto: 'Cometa', tanque: 'Pilar', caca: 'Véu', bruto: 'Juízo', atirador: 'Olhar', incendiario: 'Fulgor', central: 'Trono', quartel: 'Claustro', fabrica: 'Coro', hangar: 'Cúpula', torre: 'Farol', silo: 'Zênite', bomba: 'Estrela', arma: 'Foco', couraca: 'Halo' }];
 // Rodas por facção: [peça, x, y, z, raio]. A moto da Colônia tem duas; o Rastro do Basalto é um anel só.
 const RODAS = { moto: [[['moto_roda', 0, .43, -.95, .43], ['moto_roda', 0, .43, .82, .43]], [['moto_roda', 0, .95, 0, .95]], [], [['moto_roda', 0, .95, 0, .95]]] }, rodas = (t, k) => (RODAS[t] || [])[k] || [];
+const paira = e => e.k === 3 || (e.k && e.t === 'medico'); // flutua em vez de andar
 const INF = t => !!DEF[t].inf, PERNAS = { soldado: [['perna', -.1, .9, 0], ['perna', .1, .9, 0]], cria: [['cria_perna', -.24, .82, -.34], ['cria_perna', .24, .82, -.34], ['cria_perna', -.26, .82, .38], ['cria_perna', .26, .82, .38]], bruto: [['bruto_perna', -.7, 1.4, 0], ['bruto_perna', .7, 1.4, 0]] }, pernas = (t, k) => INF(t) ? (k ? null : PERNAS.soldado) : PERNAS[t];
 // Perna com joelho: coxa e canela em malhas separadas
 const perna = (q, t, l = '') => { const f = t === 'medico' ? '_m' : '', a = new THREE.Mesh(GEO['perna' + f + l][0], matOf(0)), b = new THREE.Mesh(GEO['canela' + f + l][0], matOf(0)); a.castShadow = b.castShadow = a.receiveShadow = b.receiveShadow = true; a.position.set(q * .1, .9, 0); a.rotation.order = 'YXZ'; b.position.y = -.42; b.rotation.x = -.18; a.add(b); a.can = b; return a; };
@@ -115,12 +116,13 @@ try { third = localStorage.getItem('fv-3p') === '1'; OPT = { ...OPT, ...JSON.par
 
 function start(n) {
   for (const e of E.values()) drop(e); E.clear(); for (const c of CR.values()) scene.remove(c); CR.clear(); sel.clear(); groups = {}; fp = null; trans = null; place = null; S = null; ended = false; step = 0; firing = false; keys = {}; amove = false; cardKey = '';
-  if (net) net.close(); net = n; team = n.team; raca = n.raca || [0, 1]; limpaBomba(); calaVoz(); vozSel = ''; const demo = n.demo; if (!demo) for (const t of TYPES) carregaVoz(minha() + t); mode = demo ? 'menu' : 'rts';
+  if (net) net.close(); net = n; team = n.team; raca = n.raca || [0, 1]; limpaBomba(); calaVoz(); calaIni(); iniAt = chefeB = 0; $('leg').hidden = true; vozSel = ''; const demo = n.demo; if (!demo) for (const t of TYPES) carregaVoz(minha() + t); mode = demo ? 'menu' : 'rts'; if (!demo) { const k = raca[1 - team]; for (const t of [...TYPES, 'chefe']) { carregaVoz('i' + k + t); carregaVoz(k + t); } if (!(n.missao >= 0)) setTimeout(() => net === n && falaChefe('v'), 6000); }
   $('menu').hidden = !demo; $('hud').hidden = demo; $('end').hidden = true; $('fp').hidden = true; setFP(false); fogM.visible = !demo; view.visible = false; M = null; heroi = 0; document.body.classList.remove('solo'); $('obj').hidden = true; mood(0); $('quit').textContent = demo ? '' : 'Sair';
   const b = BASE[team]; C = { x: b[0] + (team ? -6 : 6), z: b[1] + (team ? 8 : -6), h: 44 };
   if (!demo && !(n.missao >= 0)) tip('Selecione o soldado, o tanque ou o caça e aperte E para lutar em primeira pessoa.', 12);
 }
 function drop(e) { scene.remove(e.m); }
+const t9 = e => e.t === 'central' && e.team !== team;
 function onSnap(s) {
   const now = performance.now(), novo = E.size > 0; S = s; if (s.raca) raca = s.raca; const alive = new Set();
   for (const r of s.e) {
@@ -131,9 +133,9 @@ function onSnap(s) {
       if (INF(t)) { e.hull.rotation.order = 'YXZ'; if (!k) e.legs = [-1, 1].map(q => { const l = perna(q, t, '_l'); e.hull.add(l); return l; }); } else if (pernas(t, k)) e.legs = pernas(t, k).map(([n, x, y, z]) => { const l = mk(n, e.hull); l.position.set(x, y, z); return l; }); if (t === 'central') e.spin = mk('central_gira'); if (t === 'torre') e.tur = mk('torre2'); if (D.b && t !== 'alvo') land.pad(id + ':' + r[3], r[3], r[5], D.r);
       if (t === 'tanque') e.tur = mk('tanque2'); if (RODAS[t]) e.wheels = rodas(t, k).map(([n, x, y, z, r]) => { const w = mk(n, e.hull); w.position.set(x, y, z); w.r = r; return w; });
       if (t === 'coletor') { e.cr = new THREE.Mesh(crystal, mats.metal); e.cr.position.set(0, 2, .5); e.m.add(e.cr); }
-      e.m.position.set(e.x, e.y, e.z); scene.add(e.m); E.set(id, e); if (novo && e.team === team && !D.b) fala(t, 'p', e);
+      e.m.position.set(e.x, e.y, e.z); scene.add(e.m); E.set(id, e); if (novo && !D.b) e.team === team ? fala(t, 'p', e) : falaIni(e, 'v');
     }
-    e.f = [e.x, e.y, e.z, e.yaw, e.aim]; e.to = [r[3], r[4], r[5], r[6], r[7]]; e.at = now; if (r[8] < e.hp) { e.hitAt = now; if (fp && fp.id === id) hurtV = 1; } e.hp = r[8]; e.st = r[9]; e.mov = r[10]; e.pitch = r[11]; e.x2 = r[12]; e.drv = r[13]; e.esc = r[14] || 0;
+    e.f = [e.x, e.y, e.z, e.yaw, e.aim]; e.to = [r[3], r[4], r[5], r[6], r[7]]; e.at = now; if (r[8] < e.hp) { e.hitAt = now; if (t9(e) && !chefeB && r[8] < e.D.hp * .6) { chefeB = 1; falaChefe('b'); } if (fp && fp.id === id) hurtV = 1; } e.hp = r[8]; e.st = r[9]; e.mov = r[10]; e.pitch = r[11]; e.x2 = r[12]; e.drv = r[13]; e.esc = r[14] || 0;
   }
   for (const [id, e] of E) if (!alive.has(id)) { drop(e); E.delete(id); sel.delete(id); }
   solids = ROCKS.concat(LAGOS); for (const e of E.values()) if (e.D.b) solids.push([e.to[0], e.to[2], e.D.r]); NODES.forEach((n, i) => { nodeMeshes[i].visible = s.n[i] > 0; if (s.n[i] > 0) solids.push([n[0], n[1], n[2]]); });
@@ -179,12 +181,15 @@ function event(v) {
     else { const y = Math.min(y1, y0 + 1.5); sparks(px + RN(.5), y + RN(.5), pz + RN(.5), 7, 6, [[7, 6, 3.5], [4, 1.4, .2]]); fire.emit({ x: px, y, z: pz, l: .16, a: .7, b: .25, c: [3, 5, 7], o: .9 }); if (Math.random() < .35) flash(px, y, pz, '#9fd4ff', 2.2); if (Math.random() < .3) puff(px, y, pz, .4, SMK, 1, .3); }
     if (!(a.somC > performance.now())) { a.somC = performance.now() + (v[3] ? 900 : 420); sound(v[3] ? 'cura' : 'solda', V(e.x, y1, e.z), .5); } return;
   }
-  if (v[0] === 'b') { const own = fp && v[1] === fp.id, p = V(v[3], v[4], v[5]), e = E.get(v[1]); if (own) { kick = 1; if (v[9] === 2) hitT = .18; } if (e) e.kick = 1; sparks(p.x, p.y, p.z, 5, 5, PAL[e ? e.k : 0]); sound('bite', p); return; }
+  if (v[0] === 'b') { const own = fp && v[1] === fp.id, p = V(v[3], v[4], v[5]), e = E.get(v[1]); if (own) { kick = 1; if (v[9] === 2) hitT = .18; } if (e) { e.kick = 1; if (e.team !== team) falaIni(e, 'a'); } sparks(p.x, p.y, p.z, 5, 5, PAL[e ? e.k : 0]); sound('bite', p); return; }
   if (v[0] === 'n' || v[0] === 'N' || v[0] === 'a') return bombaEv(v);
+  if (v[0] === 'd' && !DEF[v[2]].b) { // quem abateu comemora; o inimigo que cai se despede
+    if (v[6] !== team) falaIni({ t: v[2], k: raca[v[6]], x: v[3], y: v[4], z: v[5] }, 'd'); else if (!v[7]) { let b = null, bd = 32; for (const o of E.values()) if (o.team !== team && !o.D.b && o.D.army) { const d = Math.hypot(o.x - v[3], o.z - v[5]); if (d < bd) { bd = d; b = o; } } if (b) falaIni(b, 'k'); }
+  }
   if (v[0] === 's') {
     const [, id, t, , , , bx, by, bz, hit] = v, mineFP = fp && id === fp.id, e = E.get(id), k = e ? e.k : 0, pal = PAL[k], inf = !!DEF[t].armas, w = v[11] !== undefined ? v[11] : inf ? DEF[t].armas[0] : 0, big = t === 'tanque' || (inf && w === 3); let a = V(v[3], v[4] + (e && e.alt || 0), v[5]); const b = V(bx, by + (by < 4 ? TER.alt(bx, bz) : 0), bz); /* tiros acompanham a altura visual (ponte, leito) */
     if (mineFP && !tpv) { a = (inf ? V(view.position.x + .11, view.position.y - .11, -1.1) : t === 'moto' ? V((kickS = -kickS) * .34, -.61, -1.8) : V(big ? 0 : (kickS = -kickS) * .9, big ? -.7 : -.26, big ? -4 : -1.6)).applyMatrix4(cam.matrixWorld); if (hit >= 2) { hitT = .18; crit = hit === 3 ? .35 : crit; if (hit === 3) click(0, 2600); } if (inf && w === 4) kick = Math.min(.35, kick + .12); else if (inf) { if (fp.shotT !== S.t || w !== 1) { fp.tiro = performance.now(); fp.giro += Math.PI / 3; clarao.rotation.z = Math.random() * 6; clarao.scale.setScalar([.2, .34, .3, .36][w] * (.8 + Math.random() * .4)); if (k) ; else if (w === 0 || w === 2) w ? setTimeout(() => fp && fp.arma === 2 && capsula(2), 480) : capsula(0); else if (w === 1) setTimeout(() => fp && fp.arma === 1 && capsula(1), 300);  const c = ARMAS[w].coice * (1 - zoom * .45); recP += c; recY += RN(c * .9); } kick = Math.min(1, kick + [.3, 1, 1, .9][w]); bloomC = Math.min(1, bloomC + [.22, 1, 1, .8][w]); } else { kick = big ? 1 : .35; if (big) shake = .6; } }
-    else { const u = e ? (e.tur || e.D.b ? e.aim : e.yaw) : 0, l = big ? 3.9 : t === 'caca' ? 1.2 : t === 'torre' ? 2.4 : 1; a.x -= Math.sin(u) * l; a.z -= Math.cos(u) * l; if (big) a.y += .4; if (e) e.kick = 1; }
+    else { if (e && e.team !== team && !e.D.b) falaIni(e, 'a'); const u = e ? (e.tur || e.D.b ? e.aim : e.yaw) : 0, l = big ? 3.9 : t === 'caca' ? 1.2 : t === 'torre' ? 2.4 : 1; a.x -= Math.sin(u) * l; a.z -= Math.cos(u) * l; if (big) a.y += .4; if (e) e.kick = 1; }
     if (inf && w === 4) return jato(a, b, k, mineFP);
     const snp = inf && w === 2, d = a.distanceTo(b), len = Math.min(d, big ? 5 : snp ? 26 : 3.2), m = new THREE.Mesh(boxG, fm(CTIRO[k], big ? 7 : 5)), gr = big ? .12 : snp ? .04 : .028; m.scale.set(gr, gr, len); m.position.copy(a); m.lookAt(b); scene.add(m);
     const dir = b.clone().sub(a).normalize(), life = Math.max(.02, Math.min((d - len) / 210, .4)); m.position.addScaledVector(dir, len / 2); fx.push({ m, life, t: 0, vel: dir.multiplyScalar(210), line: 1, end: b, big, pal });
@@ -207,7 +212,7 @@ function limpaBomba() { for (const b of BOM) scene.remove(b.m, b.r, b.r2); BOM =
 function bombaEv(v) {
   if (v[0] === 'a') { click(0, 1500); click(.12, 2100); click(.24, 2700); return tip(nome('bomba', team) + ' pronta. Selecione o prédio ' + nome('silo', team) + ' e clique em Lançar.', 6); }
   if (v[0] === 'n') { // lançamento: míssil sobe do silo e cai no alvo
-    const [, , tm, bx, bz, x, z, q] = v, k = raca[tm], m = new THREE.Mesh(GEO.missil[k], matOf(k)), an = () => { const r = new THREE.Mesh(ringG, anelM); r.rotation.x = -Math.PI / 2; r.position.set(x, .3 + Math.max(0, TER.alt(x, z)), z); scene.add(r); return r; }; m.castShadow = true; scene.add(m); BOM.push({ m, r: an(), r2: an(), bx, bz, x, z, q, t: 0, k, tm });
+    const [, , tm, bx, bz, x, z, q] = v, k = raca[tm], m = new THREE.Mesh(GEO.missil[k], matOf(k)), an = () => { const r = new THREE.Mesh(ringG, anelM); r.rotation.x = -Math.PI / 2; r.position.set(x, .3 + Math.max(0, TER.alt(x, z)), z); scene.add(r); return r; }; m.castShadow = true; scene.add(m); if (tm !== team) setTimeout(() => falaChefe('n'), 3400); BOM.push({ m, r: an(), r2: an(), bx, bz, x, z, q, t: 0, k, tm });
     tip(tm === team ? 'Lançamento confirmado. Impacto em ' + q + ' segundos.' : 'Alerta nuclear! Tire suas tropas do círculo vermelho.', 7); sirene(); return;
   }
   const [, , , x, z] = v, lp = fp || C, d = Math.hypot(x - lp.x, z - lp.z); BOM = BOM.filter(b => { if (Math.hypot(b.x - x, b.z - z) > 1) return true; scene.remove(b.m, b.r, b.r2); return false; });
@@ -215,9 +220,9 @@ function bombaEv(v) {
   const w = new THREE.Mesh(ringG, ondaM()); w.rotation.x = -Math.PI / 2; w.position.set(x, .8, z); scene.add(w); fx.push({ m: w, life: 1.5, t: 0, s: 1, grow: BOMBA.raio * 1.5, some: .7 });
   for (let i = 0; i < 46; i++) { const a = Math.random() * 6.3, e = Math.random() * 1.4, q = 5 + Math.random() * 13; fire.emit({ x: x + RN(5), y: 2 + Math.random() * 4, z: z + RN(5), vx: Math.cos(a) * Math.cos(e) * q, vy: Math.sin(e) * q * .9 + 2, vz: Math.sin(a) * Math.cos(e) * q, l: .9 + Math.random() * 1.1, a: 5, b: 10 + Math.random() * 6, c: [8, 5.5, 2.4], d: [2.2, .35, .04], f: 2 }); }
   for (let i = 0; i < 40; i++) { const a = i / 40 * 6.283; smoke.emit({ x: x + Math.cos(a) * 3, y: .8, z: z + Math.sin(a) * 3, vx: Math.cos(a) * 24, vy: .6, vz: Math.sin(a) * 24, l: 2.4 + Math.random(), a: 3, b: 8, c: DUST, o: .5, f: 1.5 }); }
-  const J = net; for (let s = 0; s < 26; s++) setTimeout(() => { if (net !== J || document.hidden) return; const h = Math.min(1, s / 15) * 21; // coluna sobe e o chapéu se abre
-    for (let i = 0; i < 3; i++) { smoke.emit({ x: x + RN(3), y: h * Math.random(), z: z + RN(3), vx: RN(1), vy: 4 + Math.random() * 3, vz: RN(1), l: 3.4 + Math.random() * 1.5, a: 3, b: 6.5, c: s < 9 ? [.2, .1, .05] : [.11, .09, .08], o: .75, f: .7 }); }
-    if (s > 6) for (let i = 0; i < 5; i++) { const a = Math.random() * 6.283, q = 3.5 + Math.random() * 4; smoke.emit({ x: x + Math.cos(a) * 3, y: h + RN(2.5), z: z + Math.sin(a) * 3, vx: Math.cos(a) * q, vy: 1 + Math.random() * 1.6, vz: Math.sin(a) * q, l: 4.2 + Math.random() * 1.8, a: 5, b: 11, c: [.13, .1, .085], o: .8, f: .6 }); if (s < 20) fire.emit({ x: x + Math.cos(a) * 3, y: h + RN(2), z: z + Math.sin(a) * 3, vx: Math.cos(a) * q, vy: 1.4, vz: Math.sin(a) * q, l: 1 + Math.random() * .5, a: 3.5, b: 7, c: [4, 1.8, .4], d: [1.2, .16, .02], o: .6, f: .6 }); } }, 90 + s * 95);
+  const J = net; for (let s = 0; s < 26; s++) setTimeout(() => { if (net !== J || document.hidden) return; const h = Math.min(1, s / 13) * 12; // coluna sobe e o chapéu se abre
+    for (let i = 0; i < 3; i++) { smoke.emit({ x: x + RN(3), y: h * Math.random(), z: z + RN(3), vx: RN(1), vy: 1.2 + Math.random() * 1.4, vz: RN(1), l: 4 + Math.random() * 1.8, a: 3, b: 5.5, c: s < 9 ? [.2, .1, .05] : [.11, .09, .08], o: .75, f: .7 }); }
+    if (s > 6) for (let i = 0; i < 5; i++) { const a = Math.random() * 6.283, q = 3.5 + Math.random() * 4; smoke.emit({ x: x + Math.cos(a) * 3, y: h + RN(2.5), z: z + Math.sin(a) * 3, vx: Math.cos(a) * q, vy: .5 + Math.random() * .7, vz: Math.sin(a) * q, l: 5 + Math.random() * 2.2, a: 4.5, b: 10, c: [.13, .1, .085], o: .8, f: .6 }); if (s < 20) fire.emit({ x: x + Math.cos(a) * 3, y: h + RN(2), z: z + Math.sin(a) * 3, vx: Math.cos(a) * q, vy: 1.4, vz: Math.sin(a) * q, l: 1 + Math.random() * .5, a: 3.5, b: 7, c: [4, 1.8, .4], d: [1.2, .16, .02], o: .6, f: .6 }); } }, 90 + s * 95);
 }
 function bombas(dt, now) {
   for (const b of BOM) { b.t += dt; const k = b.t / b.q, pul = calm ? 1 : 1 + .05 * Math.sin(now / 130); b.r.scale.setScalar(BOMBA.raio * pul); b.r2.scale.setScalar(Math.max(.5, BOMBA.raio * (1 - k)));
@@ -262,7 +267,7 @@ function sound(k, p, s = 1) {
 // Vozes: cada unidade tem um arquivo com todas as suas falas; vozes.js diz onde cada uma começa.
 // p: ficou pronta, t: entrou na fila, s: selecionada, o: ordem, a: ataque, c: construir, x: clicada demais
 const VOZ = {}, vozUlt = {}; let vozAt = null, vozFim = 0, vozIni = 0, vozSel = '', vozN = 0;
-function carregaVoz(k) { if (!AC || !FVV[k]) return null; return VOZ[k] || (VOZ[k] = { b: null, p: fetch('a/voz/' + k + '.mp3').then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(d => AC.decodeAudioData(d)).then(b => { VOZ[k].b = b; }).catch(() => { setTimeout(() => delete VOZ[k], 5000); }) }); }
+function carregaVoz(k) { if (!AC || !FVV[k]) return null; return VOZ[k] || (VOZ[k] = { b: null, p: fetch('a/voz/' + FVV[k].arq + '.mp3').then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(d => AC.decodeAudioData(d)).then(b => { VOZ[k].b = b; }).catch(() => { setTimeout(() => delete VOZ[k], 5000); }) }); }
 function calaVoz() { if (!vozAt) return; const { s, m: g } = vozAt; vozAt = null; vozFim = 0; g.gain.setTargetAtTime(0, AC.currentTime, .015); try { s.stop(AC.currentTime + .08); } catch (e) {} }
 // Onde se ouve: dentro da unidade em primeira pessoa, ou o centro da tela a partir da altura da câmera
 const ouvido = (x, z) => fp ? Math.hypot(x - fp.x, z - fp.z) : Math.hypot(x - C.x, z - C.z, C.h * .6), pv = V();
@@ -274,21 +279,39 @@ function ecoar() { // eco das rochas: ruído que se apaga em pouco mais de um se
   eco = AC.createConvolver(); eco.buffer = b; eco.connect(AC.destination); return eco;
 }
 // A voz acompanha a unidade enquanto ela fala. No comando há um volume mínimo, para a resposta de longe não sumir.
-function posVoz(ja) {
-  if (!vozAt || !AC) return; const { e, g, p, f, w } = vozAt, t = AC.currentTime, meu = !e || (fp && fp.id === e.id), d = meu ? 0 : ouvido(e.x, e.z), set = (a, v) => ja ? a.setValueAtTime(v, t) : a.setTargetAtTime(v, t, .06);
-  const v = meu ? 1 : fp ? Math.max(.2, clamp(1 - d / 75, 0, 1) ** 1.5) : clamp(1.15 - d / 130, .45, 1); set(g.gain, .8 * v); set(f.frequency, meu ? 16000 : 2600 + 13000 * clamp(1 - d / 90, 0, 1)); if (p) set(p.pan, meu ? 0 : lado(e.x, e.y + 1, e.z)); set(w.gain, e ? .05 + .55 * pedras(e.x, e.z) : .05);
+function posVoz(ja, q = vozAt) {
+  if (!q || !AC) return; const { e, g, p, f, w } = q, t = AC.currentTime, meu = !e || (fp && fp.id === e.id), d = meu ? 0 : ouvido(e.x, e.z), set = (a, v) => ja ? a.setValueAtTime(v, t) : a.setTargetAtTime(v, t, .06);
+  const v = meu ? 1 : fp ? Math.max(.2, clamp(1 - d / 75, 0, 1) ** 1.5) : clamp(1.15 - d / 130, q.inimigo ? .12 : .45, 1); set(g.gain, (q.inimigo ? AC.currentTime < vozFim ? .35 : .7 : .8) * v); // o inimigo baixa a voz enquanto a sua tropa responde
+  set(f.frequency, meu ? 16000 : 2600 + 13000 * clamp(1 - d / 90, 0, 1)); if (p) set(p.pan, meu ? 0 : lado(e.x, e.y + 1, e.z)); set(w.gain, e ? .05 + .55 * pedras(e.x, e.z) : .05);
+}
+// Vozes do adversário, num canal à parte: uma por vez, com pausas, só de quem está perto e à vista.
+// v: viu você, a: ataque, k: abateu alguém seu, d: caiu. O comandante (chefe) fala como num rádio, sem posição.
+let vozE = null, iniFim = 0, iniAt = 0, chefeB = 0;
+const INI = { v: [.85, 5], a: [.3, 6], k: [.8, 4], d: [.5, 3] }; // chance de falar e pausa depois, em segundos
+function calaIni() { if (!vozE) return; const { s, m } = vozE; vozE = null; iniFim = 0; m.gain.setTargetAtTime(0, AC.currentTime, .015); try { s.stop(AC.currentTime + .08); } catch (e) {} }
+function falaIni(e, c, forca) {
+  if (!AC || muted || mode === 'menu' || document.hidden || (ended && e.t !== 'chefe')) return; const now = AC.currentTime, chefe = e.t === 'chefe', [p, pausa] = INI[c] || [1, 6];
+  if (!forca && (now < iniFim + .3 || now < iniAt || now < (e.vozE || 0) || Math.random() > p || (c !== 'd' && now < vozFim) || ouvido(e.x, e.z) > (fp ? 60 : 85))) return;
+  const k = e.k + e.t, a = FVV['i' + k] && FVV['i' + k][c] ? 'i' + k : k, F = FVV[a] && FVV[a][c]; if (!F || !F.length) return; const v = carregaVoz(a); if (!v || !v.b) return;
+  calaIni(); let i = Math.random() * F.length | 0; if (F.length > 1 && i === vozUlt[a + c]) i = (i + 1) % F.length; vozUlt[a + c] = i; tocaVoz(v.b, F[i], chefe ? null : e, 1); legenda(e.k, chefe ? 'Comando ' + ['da Colônia', 'do Basalto', 'do Micélio', 'da Auréola'][e.k] : nome(e.t, 1 - team), F[i]); iniFim = now + F[i][1]; iniAt = iniFim + pausa * (.7 + Math.random() * .6); e.vozE = now + 20;
+}
+function falaChefe(c) { if (net.ws) return; falaIni({ t: 'chefe', k: raca[1 - team] }, c, 1); } // no online quem comanda é outra pessoa: só a tropa fala
+// Voz de monstro nem sempre se entende: a fala das outras facções também aparece escrita
+let legT = 0; function legenda(k, quem, [, dur, txt]) { if (!k || !txt) return; const l = $('leg'), b = document.createElement('b'); b.textContent = quem + ': '; b.style.color = COR[k]; l.replaceChildren(b, txt); l.hidden = false; clearTimeout(legT); legT = setTimeout(() => l.hidden = true, dur * 1000 + 1400); }
+function tocaVoz(b, [ini, dur], e, inimigo) {
+  const s = AC.createBufferSource(), m = AC.createGain(), g = AC.createGain(), f = AC.createBiquadFilter(), w = AC.createGain(), p = AC.createStereoPanner ? AC.createStereoPanner() : null; s.buffer = b; f.type = 'lowpass'; s.connect(m).connect(f).connect(g); if (p) g.connect(p).connect(AC.destination); else g.connect(AC.destination); g.connect(w).connect(ecoar()); s.onended = () => { w.disconnect(); };
+  const q = { s, m, g, p, f, w, e, inimigo }; if (inimigo) vozE = q; else vozAt = q; posVoz(1, q); s.start(0, ini, dur + .1);
 }
 function fala(t, c, e, tentou) {
   const k = minha() + t, F = FVV[k] && FVV[k][c]; if (!AC || !F || muted || mode === 'menu' || document.hidden) return; const v = carregaVoz(k), now = AC.currentTime;
   if (!v.b) { if (!tentou) { const m = performance.now(); v.p.then(() => { if (v.b && performance.now() - m < 1200) fala(t, c, e, 1); }); } return; }
   if (c === 'p' ? now < vozFim : now - vozIni < .35 && now < vozFim) return; // "pronto" não corta outra fala; cliques em rajada não se atropelam
   calaVoz(); let i = Math.random() * F.length | 0; if (F.length > 1 && i === vozUlt[k + c]) i = (i + 1) % F.length; vozUlt[k + c] = i;
-  const s = AC.createBufferSource(), m = AC.createGain(), g = AC.createGain(), f = AC.createBiquadFilter(), w = AC.createGain(), p = AC.createStereoPanner ? AC.createStereoPanner() : null; s.buffer = v.b; f.type = 'lowpass'; s.connect(m).connect(f).connect(g); if (p) g.connect(p).connect(AC.destination); else g.connect(AC.destination); g.connect(w).connect(ecoar()); s.onended = () => { w.disconnect(); };
-  vozAt = { s, m, g, p, f, w, e }; posVoz(1); s.start(0, F[i][0], F[i][1] + .1); vozIni = now; vozFim = now + F[i][1];
+  tocaVoz(v.b, F[i], e); legenda(minha(), nome(t, team), F[i]); vozIni = now; vozFim = now + F[i][1];
 }
 // Num grupo, quem responde é a unidade mais cara
 function falaDe(ids, c) { const e = ids.map(i => E.get(i)).filter(Boolean).sort((a, b) => b.D.cost - a.D.cost)[0]; if (e) fala(e.t, c, e); }
-function falaSel() { const ids = units().filter(i => E.get(i).team === team), k = ids.join(); if (!ids.length) { vozSel = ''; return; } vozN = k === vozSel ? vozN + 1 : 1; vozSel = k; falaDe(ids, vozN > 4 ? 'x' : 's'); }
+function falaSel() { const ids = units().filter(i => E.get(i).team === team), k = ids.join(); if (!ids.length) { vozSel = ''; const o = sel.size === 1 && E.get([...sel][0]); if (o && !o.D.b && o.team !== team) falaIni(o, 'v', 1); return; } vozN = k === vozSel ? vozN + 1 : 1; vozSel = k; falaDe(ids, vozN > 4 ? 'x' : 's'); }
 
 // Som do cenário, todo sintetizado: vento, água, lava e máquinas. Cada camada vem do ponto mais próximo de quem ouve.
 let CEN = null, cenT = 0, bolhaT = 0, obraT = 0;
@@ -498,24 +521,24 @@ function ui() {
     else { pic = icone(L[0].t, L[0].team); const c = {}; for (const e of L) c[e.t] = (c[e.t] || 0) + 1; info = `<b>${L.length} unidades</b><span>${Object.entries(c).map(([t, n]) => n + '× ' + nome(t, L[0].team)).join(', ')}</span>`; }
     if (own) { const has = t => [...E.values()].some(e => e.team === team && e.t === t && e.st >= 1);
       if (b) { if (b.st >= 1) { cmds = b.D.makes.map((t, i) => { const u = DEF[t].up, rq = DEF[t].req, falta = rq && !has(rq), max = u === 1 ? S.up[t] >= 3 : u === 2 && (b.x2[3] || b.x2[0].length); return btn('train', nome(t, team) + (u === 1 ? ' ' + Math.min(3, S.up[t] + 1) : ''), falta ? 'exige ' + nome(rq, team) : max ? (u === 2 ? (b.x2[3] ? 'pronta' : 'montando') : 'nível máximo') : price(t), 'ZXCVB'[i], t, falta || max || b.x2[0].length >= 5); }).join(''); if (b.x2[3]) cmds += '<button data-a="bomba" class="nuc"><span>Lançar<small>escolher o alvo</small></span></button>'; cmds += chama(); if (b.x2[0].length) cmds += btn('cancel', 'Cancelar', 'devolve o custo', ''); } else if (!b.x2[2]) cmds = btn('obra', 'Retomar obra', 'chama o ' + nome('coletor', team) + ' mais próximo', ''); }
-      else { cmds = btn('enter', 'Entrar na unidade', 'primeira pessoa (E)', 'E') + btn('amove', 'Atacar', 'área (Q)', 'Q') + btn('stop', 'Parar', '(H)', 'H') + (L.some(e => e.t === 'coletor' || e.D.cura) ? btn('trata', L.some(e => e.t === 'coletor') ? 'Consertar' : 'Curar', 'escolher quem (R)', 'R') : '') + chama();
+      else { cmds = btn('enter', 'Entrar', '1ª pessoa (E)', 'E') + btn('amove', 'Atacar', 'área (Q)', 'Q') + btn('stop', 'Parar', '(H)', 'H') + (L.some(e => e.t === 'coletor' || e.D.cura) ? btn('trata', L.some(e => e.t === 'coletor') ? 'Consertar' : 'Curar', 'quem? (R)', 'R') : '') + chama();
         if (L.every(e => e.t === 'coletor')) cmds += ['quartel', 'fabrica', 'hangar', 'torre', 'central', 'silo'].map((t, i) => { const r = DEF[t].req, ok = !r || has(r); return btn('build', nome(t, team), ok ? price(t) : 'exige ' + nome(r, team), 'ZXCVBN'[i], t, !ok); }).join(''); }
     }
   }
   if (info + cmds !== cardKey) { cardKey = info + cmds; $('info').innerHTML = info; $('pic').hidden = !pic; if (pic) $('pic').src = pic; if ($('cmds').dataset.c !== cmds) { $('cmds').innerHTML = cmds; $('cmds').dataset.c = cmds; } }
 }
-function finish(win, st) { if (fp) leave(); $('end').hidden = false; const mi = net.missao; $('endt').textContent = mi >= 0 ? 'Missão concluída' : win ? 'Vitória' : 'Derrota'; if (mi >= 0 && win) { if (!feitas.includes(mi)) feitas.push(mi); try { localStorage.setItem('fv-missoes', JSON.stringify(feitas)); } catch (e) {} missionList(); } $('prox').hidden = !(mi >= 0 && mi < MISSOES.length - 1); $('ends').textContent = st ? `${st[team].k} inimigos destruídos, ${st[team].l} perdas` : ''; if (ONLINE) me(); }
+function finish(win, st) { if (!(net.missao >= 0)) setTimeout(() => falaChefe(win ? 'l' : 'w'), 900); if (fp) leave(); $('end').hidden = false; const mi = net.missao; $('endt').textContent = mi >= 0 ? 'Missão concluída' : win ? 'Vitória' : 'Derrota'; if (mi >= 0 && win) { if (!feitas.includes(mi)) feitas.push(mi); try { localStorage.setItem('fv-missoes', JSON.stringify(feitas)); } catch (e) {} missionList(); } $('prox').hidden = !(mi >= 0 && mi < MISSOES.length - 1); $('ends').textContent = st ? `${st[team].k} inimigos destruídos, ${st[team].l} perdas` : ''; if (ONLINE) me(); }
 $('prox').onclick = () => play(net.missao + 1);
 $('again').onclick = $('quit').onclick = () => { if (fp) leave(); start(new LocalNet(1, true)); if (ONLINE) me(); };
-$('snd').onclick = () => { muted = !muted; if (muted) calaVoz(); $('snd').textContent = 'Som: ' + (muted ? 'desligado' : 'ligado'); $('snd').blur(); };
+$('snd').onclick = () => { muted = !muted; if (muted) { calaVoz(); calaIni(); } $('snd').textContent = 'Som: ' + (muted ? 'desligado' : 'ligado'); $('snd').blur(); };
 $('qual').onclick = () => { auto = 1; seen = 0; quality = (quality + 1) % 3; setQ(); $('qual').blur(); };
 function setQ() { $('qual').textContent = 'Gráfico: ' + ['leve', 'médio', 'alto'][quality]; sun.castShadow = quality > 0; for (const k in mats) mats[k].needsUpdate = true; land.mesh.material.needsUpdate = true; bloom.enabled = quality > 0; aoP.enabled = quality > 1 && R.capabilities.isWebGL2; { const n = quality > 1 ? 4096 : 2048; if (sun.shadow.mapSize.x !== n) { sun.shadow.mapSize.set(n, n); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } } } resize(); }
 $('lv').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; level = +b.dataset.l; for (const x of $('lv').children) x.setAttribute('aria-pressed', x === b); };
 const btns = () => document.querySelectorAll('#play,#miss button'); btns().forEach(b => b.disabled = true);
-FVM.loading.onProgress = (u, a, b) => { $('play').textContent = `Carregando ${a} de ${b}`; }; FVM.loading.onLoad = () => { for (const i of [1, 2, 3]) setTimeout(() => GEO['soldado_g' + i], 1500 * i); $('play').textContent = 'Jogar contra o bot'; btns().forEach(b => b.disabled = false); }; FVM.loading.onError = u => console.warn('textura ausente', u);
+FVM.loading.onProgress = (u, a, b) => { $('play').textContent = `Carregando ${a} de ${b}`; }; FVM.loading.onLoad = () => { for (const i of [1, 2, 3]) setTimeout(() => GEO['soldado_g' + i], 1500 * i); $('play').textContent = 'Jogar contra o bot'; btns().forEach(b => b.disabled = false); }; FVM.loading.onError = u => console.warn('textura ausente', u); if (FVM.loading.pronto) FVM.loading.onLoad();
 $('play').onclick = () => { audio(); $('play').blur(); const rc = [...FAC]; prepara(rc, () => { $('play').textContent = 'Jogar contra o bot'; start(new LocalNet(level, false, -1, rc)); }, $('play')); };
 // Escolha das facções, guardada no navegador. As duas são sempre diferentes.
-let FAC = [0, 1]; try { const f = JSON.parse(localStorage.getItem('fv-faccoes') || '[0,1]'); if (f.length === 2 && f.every(k => RACAS[k]) && f[0] !== f[1]) FAC = f; } catch (e) {}
+let FAC = [0, 2]; try { const f = JSON.parse(localStorage.getItem('fv-faccoes') || '[0,2]'); if (f.length === 2 && f.every(k => RACAS[k]) && f[0] !== f[1]) FAC = f; } catch (e) {}
 function pintaFac() { for (const q of [0, 1]) $('fac' + q).innerHTML = RACAS.map((r, k) => `<button data-k="${k}" aria-pressed="${FAC[q] === k}" style="--c:${COR[k]}" ${q && k === FAC[0] ? 'disabled' : ''}>${r.nome}</button>`).join(''); $('fact').textContent = RACAS[FAC[0]].txt; }
 for (const q of [0, 1]) $('fac' + q).onclick = ev => { const b = ev.target.closest('button'); if (!b) return; const k = +b.dataset.k; if (!q && FAC[1] === k) FAC[1] = FAC[0]; FAC[q] = k; try { localStorage.setItem('fv-faccoes', JSON.stringify(FAC)); } catch (e) {} pintaFac(); $('fac' + q).children[k].focus(); }; pintaFac();
 const inv = $('inv'), sens = $('sens'), saveOpt = () => { OPT = { sens: +sens.value, inv: inv.checked }; $('sensv').textContent = OPT.sens.toFixed(2).replace('.', ',') + '×'; try { localStorage.setItem('fv-mouse', JSON.stringify(OPT)); } catch (e) {} };
@@ -553,17 +576,17 @@ function frame(dt, now) {
   for (const e of E.values()) { // interpolação entre estados recebidos
     const t = clamp((now - e.at) / (net.iv * 1150), 0, 1), [a, b, c, d, g] = e.f, T = e.to; e.x = a + (T[0] - a) * t; e.y = b + (T[1] - b) * t; e.z = c + (T[2] - c) * t; e.yaw = la(d, T[3], t); e.aim = la(g, T[4], t);
     const isMe = fp && fp.id === e.id; if (isMe) { e.x = fp.x; e.y = fp.y; e.z = fp.z; e.yaw = fp.yaw; e.aim = fp.aim; }
-    e.m.visible = !(isMe && !tpv); e.a += e.mov ? dt * 11 : 0; const bob = e.mov && INF(e.t) ? (e.k & 1 ? 0 : Math.abs(Math.sin(e.a * .92)) * .07) : e.D.air ? Math.sin(now / 500 + e.id) * .15 : 0;
+    e.m.visible = !(isMe && !tpv); e.a += e.mov ? dt * 11 : 0; const bob = e.mov && INF(e.t) ? (paira(e) ? 0 : Math.abs(Math.sin(e.a * .92)) * .07) : e.D.air ? Math.sin(now / 500 + e.id) * .15 : 0;
     e.alt = e.D.air ? 0 : TER.alt(e.x, e.z); e.m.position.set(e.x, e.y + bob + e.alt, e.z); e.hull.rotation.y = e.yaw;
     if (e.mov && e.alt < aguaY() - .1 && rioPerto(e.x, e.z)[0] < RIO_CHEIO + 3 && !calm && Math.random() < .3) smoke.emit({ x: e.x + RN(e.D.r), y: aguaY() + .05, z: e.z + RN(e.D.r), vx: RN(1.6), vy: 1 + Math.random() * 1.4, vz: RN(1.6), l: .5, a: .25, b: e.D.r + .5, c: [.72, .78, .78], o: .45, g: 5 }); /* respingo */
     if (e.D.air) { e.hull.rotation.x = (e.pitch || 0) * .8; e.hull.rotation.order = 'YXZ'; } e.kick = Math.max(0, (e.kick || 0) - dt * 4); if (e.tur) { e.tur.rotation.y = e.aim; const b = e.kick * e.kick * .5; e.tur.position.set(Math.sin(e.aim) * b, 0, Math.cos(e.aim) * b); }
     if (INF(e.t)) { // corrida com joelho; parado, respira com os pés plantados
       e.hull.scale.setScalar(mode === 'rts' && !trans ? 1.2 : 1); /* de cima, a tropa a pé aparece um pouco maior para ser lida entre os veículos */ const me = isMe && e.t === 'soldado' ? fp.arma : isMe ? 0 : -1; detalhe(e, Math.hypot(e.x - cam.position.x, e.m.position.y - cam.position.y, e.z - cam.position.z), me); const amt = e.pas = (e.pas || 0) + ((e.mov ? 1 : 0) - (e.pas || 0)) * Math.min(1, dt * 9);
       if (e.legs) e.legs.forEach((l, i) => { const f = e.a * .92 + i * Math.PI, q = i ? 1 : -1; l.rotation.x = (Math.sin(f) * .68 + .12) * amt + (i ? .14 : -.1) * (1 - amt); l.can.rotation.x = -(.18 + 1.15 * Math.max(0, Math.cos(f - .25))) * amt - .16 * (1 - amt); l.rotation.y = -q * .13 * (1 - amt); });
-      e.hull.rotation.x = -.1 * amt + e.kick * .05 + Math.sin(now / 700 + e.id) * .008 * (1 - amt); e.hull.rotation.z = Math.sin(e.a * .92) * .03 * amt; if (e.k === 2) e.hull.rotation.z = Math.sin(e.a * .92) * .13 * amt; if (!e.k) e.m.position.y -= .022; if (e.agir > now - 300) e.hull.rotation.x -= .12;
+      e.hull.rotation.x = -.1 * amt + e.kick * .05 + Math.sin(now / 700 + e.id) * .008 * (1 - amt); e.hull.rotation.z = Math.sin(e.a * .92) * .03 * amt; if (e.k && !paira(e)) e.hull.rotation.z = Math.sin(e.a * .92) * .08 * amt; if (!e.k) e.m.position.y -= .022; if (e.agir > now - 300) e.hull.rotation.x -= .12;
     } else if (e.legs) { const c = e.t === 'cria', sp = c ? 1.7 : e.t === 'bruto' ? .6 : 1; e.legs.forEach((l, i) => { l.rotation.x = e.mov ? Math.sin(e.a * sp + (c ? (i < 2 ? 0 : 2.2) + (i % 2) * .5 : i * Math.PI)) * (c ? .95 : .7) : 0; }); if (c && e.mov) { e.m.position.y += Math.abs(Math.sin(e.a * sp * .5)) * .16; e.hull.rotation.x = Math.sin(e.a * sp) * .09; } else if (c) e.hull.rotation.x = 0; }
     if (e.D.melee && e.kick) { const l = Math.sin(e.kick * Math.PI) * e.D.r * .7; e.m.position.x -= Math.sin(e.yaw) * l; e.m.position.z -= Math.cos(e.yaw) * l; }
-    if (INF(e.t) && e.k & 1) e.m.position.y += .12 + Math.sin(now / 420 + e.id) * .07; if (e.t === 'tanque' && e.k) e.hull.position.y = e.k === 2 ? (e.mov ? Math.abs(Math.sin(e.a * .6)) * .14 : 0) : Math.sin(now / 600 + e.id) * .07; if (e.D.air || e.t === 'moto') { const r = la(e.oy === undefined ? e.yaw : e.oy, e.yaw, 1) - (e.oy === undefined ? e.yaw : e.oy); e.oy = e.yaw; e.bk = (e.bk || 0) * .9 + clamp(r / Math.max(dt, .01) * .25, -.7, .7) * .1; e.hull.rotation.z = e.t === 'moto' ? clamp(e.bk, -.45, .45) : e.bk; } // caça e moto inclinam na curva
+    if (INF(e.t) && paira(e)) e.m.position.y += .12 + Math.sin(now / 420 + e.id) * .07; if (e.t === 'tanque' && e.k) e.hull.position.y = e.k === 2 ? (e.mov ? Math.abs(Math.sin(e.a * .6)) * .14 : 0) : Math.sin(now / 600 + e.id) * .07; if (e.D.air || e.t === 'moto') { const r = la(e.oy === undefined ? e.yaw : e.oy, e.yaw, 1) - (e.oy === undefined ? e.yaw : e.oy); e.oy = e.yaw; e.bk = (e.bk || 0) * .9 + clamp(r / Math.max(dt, .01) * .25, -.7, .7) * .1; e.hull.rotation.z = e.t === 'moto' ? clamp(e.bk, -.45, .45) : e.bk; } // caça e moto inclinam na curva
     if (e.k < 2 && (e.t === 'tanque' || e.t === 'moto') && e.alt > -.06) { const d = Math.hypot(e.x - (e.rx ?? 1e9), e.z - (e.rz ?? 1e9)), tq = e.t === 'tanque', pas = tq ? 1.15 : .9; if (d > pas) { if (d < 6) { const s = Math.sin(e.yaw), c = Math.cos(e.yaw); for (const q of tq ? [-1.3, 1.3] : [0]) RAS.poe(e.x + c * q, e.alt, e.z - s * q, e.yaw, tq ? .72 : .26, pas * 1.08, e.k ? 2 : tq ? 0 : 1); } e.rx = e.x; e.rz = e.z; } }
     if (e.wheels) { const dx = e.x - (e.lx ?? e.x), dz = e.z - (e.lz ?? e.z), s = -Math.sin(e.yaw) * dx - Math.cos(e.yaw) * dz >= 0 ? 1 : -1, d = Math.hypot(dx, dz); for (const w of e.wheels) w.rotation.x -= s * d / w.r; e.lx = e.x; e.lz = e.z; }
     if (e.cr) { e.cr.visible = !!e.st; e.cr.geometry = e.st === 2 ? gasCan : crystal; e.cr.position.set(Math.sin(e.yaw) * .55, 1.95, Math.cos(e.yaw) * .55); } if (e.D.b) e.m.position.y = e.alt - (1 - e.st) * e.D.r * 1.5; if (e.spin) e.spin.rotation.y += dt * (e.k ? .25 : .8);
@@ -609,7 +632,7 @@ function frame(dt, now) {
   if (!fp) { lamp.intensity = 0; tpk = nvK = 0; tpv = false; } motor();
   for (const c of CR.values()) { c.rotation.y += dt * .8; c.position.y = .42 + TER.alt(c.position.x, c.position.z) + Math.sin(now / 420 + c.n) * .07; }
   if (trans) { trans.t += dt; const k = clamp(trans.t / trans.d, 0, 1), s = k * k * (3 - 2 * k); cam.position.lerpVectors(trans.p, pos, s); cam.quaternion.copy(trans.q).slerp(q, s); cam.fov += (fov - cam.fov) * s; if (k >= 1) trans = null; } else { cam.position.copy(pos); cam.quaternion.copy(q); cam.fov = fov; }
-  cam.updateProjectionMatrix(); cam.updateMatrixWorld(); posVoz(); cenario(dt, now); scene.fog.near = fp ? 30 : 90; scene.fog.far = fp ? 330 : 420; sky.position.copy(cam.position);
+  cam.updateProjectionMatrix(); cam.updateMatrixWorld(); posVoz(); posVoz(0, vozE); cenario(dt, now); scene.fog.near = fp ? 30 : 90; scene.fog.far = fp ? 330 : 420; sky.position.copy(cam.position);
   const sx = fp ? fp.x : mode === 'menu' ? MENU[0] : C.x, sz = fp ? fp.z : mode === 'menu' ? MENU[1] : C.z, sr = fp ? 45 : mode === 'menu' ? 70 : Math.min(85, C.h * 1.25 + 8), sh = sun.shadow.camera;
   sun.position.copy(FVM.SUN).multiplyScalar(130).add(V(sx, 0, sz)); sun.target.position.set(sx, 0, sz); if (sh.right !== sr) { sh.left = sh.bottom = -sr; sh.right = sh.top = sr; sh.near = 5; sh.far = 290; sh.updateProjectionMatrix(); }
   fx = fx.filter(f => { f.t += dt; if (f.t >= f.life) { scene.remove(f.m); if (f.line) { const p = f.end; sparks(p.x, p.y, p.z, f.big ? 0 : 5, 7, f.pal); if (f.big) boom(p.x, p.y, p.z, .75, f.pal); else { fire.emit({ x: p.x, y: p.y, z: p.z, l: .12, a: .4, b: 1, c: f.pal[0], d: f.pal[1] }); if (p.y < .2) puff(p.x, .2, p.z, .5, DUST, .7, .5); } } return false; }

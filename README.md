@@ -1,6 +1,25 @@
 # Frente Viva
 
-RTS no navegador em que você pode assumir qualquer unidade em primeira pessoa. Tem três missões, partidas contra o bot e online 1x1 com conta e senha.
+RTS no navegador em que você pode assumir qualquer unidade em primeira pessoa. Tem quatro facções, cinco missões, partidas contra o bot e online 1x1 com conta e senha.
+
+## Facções
+
+Escolha a sua e a do inimigo no menu, antes de "Jogar contra o bot". Todas têm as mesmas funções de tropa e de prédio, com nomes, vozes, modelos e números próprios.
+
+| Facção | Estilo |
+|---|---|
+| **Colônia** | Humanos. Equilibrada, com armas e máquinas. |
+| **Basalto** | Pedra viva. Aguenta a lava. |
+| **Micélio** | Enxame de fungos. Barato, rápido e frágil. Recupera vida fora de combate e treina Larvins de três em três. |
+| **Auréola** | Porcelana e luz. Unidades caras, com escudo (barra rosa) que volta sozinho depois de um tempo sem levar dano. |
+
+No online, a partida continua sendo Colônia contra Basalto.
+
+## Atirador, Incendiário e bomba atômica
+
+- **Atirador:** Quartel, depois de ter a Fábrica. Tem o maior alcance a pé e pouca vida. Em primeira pessoa usa a Agulha com luneta; tiro na cabeça vale por dois.
+- **Incendiário:** Quartel. Lança-chamas de curto alcance, bom contra enxames. Não acerta o caça.
+- **Bomba atômica:** o Coletor constrói o Silo (tecla N, exige o Hangar). No Silo, monte a bomba (220 de minério e 200 de gás), clique em "Lançar" e escolha o alvo no terreno ou no mapa. Só dá para lançar onde alguém seu está vendo. O impacto vem em 9 segundos, com sirene e círculo vermelho para os dois lados. Ela atinge também as suas tropas, e a radiação fica no lugar por 12 segundos.
 
 ## Primeira e terceira pessoa
 
@@ -23,6 +42,8 @@ Selecione uma unidade e aperte E para entrar nela. Dentro da unidade:
 ## Vozes e obras
 
 - **Vozes:** cada unidade responde com voz própria ao ser selecionada, receber ordens, entrar na fila de treino e ficar pronta. Clicar várias vezes na mesma unidade irrita ela. A voz sai de onde a unidade está: muda de lado e de volume com a distância e ecoa perto das rochas. A tecla M desliga o som.
+- **Vozes de monstro:** Basalto, Micélio e Auréola falam português com várias gargantas ao mesmo tempo, e a fala também aparece escrita. Cada personagem tem o próprio arquivo em `public/a/voz/`, como `micelio_esporo.mp3`; os terminados em `_inimigo` tocam quando ele está contra você.
+- **Vozes do inimigo:** a tropa adversária fala quando vê você, ataca, abate alguém seu ou cai, com a voz da facção dela e do lugar onde está. Contra o bot, o comandante inimigo também fala no começo, ao lançar a bomba, quando a sede dele corre perigo e no fim. Clicar numa unidade inimiga faz ela responder.
 - **Cenário:** vento, rio (mais forte na cheia), lava, máquinas da base e marteladas nas obras, mais altos conforme você se aproxima.
 - **Obra parada:** se o Coletor sair no meio da construção, selecione um Coletor e clique com o direito no prédio, ou selecione o prédio e use "Retomar obra". Continua de onde parou, sem pagar de novo.
 
@@ -62,13 +83,14 @@ Pontos importantes:
 
 | Arquivo | Função |
 |---|---|
-| `public/sim.js` | Regras, armas (`ARMAS`), caixas de suprimento (`CAIXA`), unidades (`DEF`), bot e missões (`MISSOES`). Roda no servidor e no navegador. |
+| `public/sim.js` | Regras, armas (`ARMAS`), caixas de suprimento (`CAIXA`), unidades (`DEF`), facções (`RACAS`), bomba (`BOMBA`), bot e missões (`MISSOES`). Roda no servidor e no navegador. |
 | `public/escultura.js` | Ferramenta que transforma formas matemáticas em malhas lisas. |
-| `public/tropa.js` | Soldado, Médico, armas e mãos. |
+| `public/tropa.js` | Tropa a pé da Colônia e do Basalto, armas e mãos. |
+| `public/facoes.js` | Modelos do Micélio e da Auréola, montados só quando a facção entra em jogo, e os silos. |
 | `public/models.js` | Materiais em camadas, modelos, terreno, céu e partículas. |
 | `public/game.js` | Câmera, primeira pessoa, efeitos, som e interface. |
 | `public/a/` | Texturas, sons e vozes (`voz/`). |
-| `public/vozes.js` | Índice das falas, gerado por `ferramentas/vozes.py`, onde ficam os textos e timbres. |
+| `public/vozes.js` | Índice das falas, gerado por `ferramentas/vozes.py`, onde ficam os textos e timbres. Os efeitos de monstro estão em `ferramentas/criaturas.py`. |
 | `server.js` | Contas, sessões, salas e ranking (SQLite). |
 
 ## Créditos

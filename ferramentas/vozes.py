@@ -1,10 +1,10 @@
-"""Gera as falas das unidades: public/a/voz/<equipe><unidade>.mp3 e o índice public/vozes.js.
+"""Gera as falas das unidades: public/a/voz/<facção>_<personagem>.mp3 e o índice public/vozes.js.
 
 Só é preciso rodar de novo ao mudar textos ou timbres. Requer ffmpeg no PATH e `pip install piper-tts`.
 Baixe os modelos faber e cadu (pt_BR, medium, dados CC0) de https://huggingface.co/rhasspy/piper-voices
 e salve como faber.onnx, faber.onnx.json etc. numa pasta. Uso:
 
-    python ferramentas/vozes.py PASTA_DOS_MODELOS [chave ...]      (ex.: 0soldado 1tanque)
+    python ferramentas/vozes.py PASTA_DOS_MODELOS [chave ...]      (ex.: 0soldado 1tanque; i1soldado é o Lasca como inimigo)
 """
 import json, os, subprocess, sys, tempfile, wave
 from concurrent.futures import ProcessPoolExecutor
@@ -12,15 +12,14 @@ from concurrent.futures import ProcessPoolExecutor
 RAIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'public')
 TAXA, PAUSA = 44100, .35
 
-# Efeitos por facção: a Colônia fala pelo rádio; o Basalto ressoa dentro da pedra.
+# Efeitos do ffmpeg: valem para a Colônia, que fala pelo rádio. As outras têm voz de monstro: ver criaturas.py.
 RADIO = 'highpass=f=320,lowpass=f=3600,acompressor=threshold=0.08:ratio=6:makeup=2,acrusher=bits=9:mix=0.25:mode=log'
 CABINE = 'highpass=f=480,lowpass=f=2900,acompressor=threshold=0.06:ratio=9:makeup=2,acrusher=bits=8:mix=0.4:mode=log'
 CASCO = 'highpass=f=110,lowpass=f=5500,acompressor=threshold=0.08:ratio=4:makeup=2,aecho=0.9:0.5:19:0.18'
-PEDRA = 'bass=g=5:f=140,chorus=0.8:0.8:31:0.3:0.3:1.6,aecho=0.9:0.5:60|110:0.2|0.1,lowpass=f=5200'
-BRASA = 'tremolo=f=27:d=0.25,aecho=0.9:0.5:35|80:0.2|0.1,lowpass=f=6000'
-# Micélio borbulha e sussurra; Auréola soa como coro numa sala de vidro
-FUNGO = 'vibrato=f=6:d=0.35,aphaser=in_gain=0.6:out_gain=0.8:delay=3:decay=0.5:speed=0.7,aecho=0.9:0.5:24|47:0.25|0.15,lowpass=f=4800'
-LUZ = 'chorus=0.7:0.8:22|37:0.35|0.3:0.4|0.7:1.5|2,aecho=0.85:0.6:90|180|290:0.28|0.18|0.1,highpass=f=170'
+PEDRA = None
+BRASA = None
+FUNGO = None
+LUZ = None
 ROBO = 'flanger=delay=3:depth=1:regen=30:speed=0.2:width=45,tremolo=f=50:d=0.3,acrusher=bits=8:mix=0.25:mode=log,highpass=f=200'
 
 # voz base, tom (1 = original; muda também o timbre), duração (maior = mais lento), efeito, falas
@@ -216,14 +215,120 @@ FALAS = {
     'x': ['Óculos escuros. Recomendo.']}),
 }
 
+# Falas de quem está do outro lado: v: viu você, k: abateu alguém seu, d: caiu. No ataque usam as falas 'a' de cima.
+INIMIGO = {
+  '0coletor': (['Ei! Aqui é área de obra!'], ['Foi sem querer!'], ['Meu turno... acabou.']),
+  '0soldado': (['Contato! Inimigo à vista!', 'Achei você.'], ['Um a menos.', 'Próximo!'], ['Fui atingido!', 'Digam que eu... tentei.']),
+  '0tanque': (['Alvo grande na minha frente.', 'Você escolheu a rua errada.'], ['Virou sucata.'], ['Abandonar o tanque!']),
+  '0moto': (['Quero ver me alcançar!'], ['Comeu poeira!'], ['Perdi o controle!']),
+  '0caca': (['Já vi você daqui de cima.'], ['Alvo abatido.'], ['Caindo! Caindo!']),
+  '0cria': (['Presa localizada.'], ['Presa eliminada.'], ['Sinal... perdido.']),
+  '0medico': (['Tem inimigo aqui atrás!'], ['Esse eu não curo.'], ['Médico... ferido.']),
+  '0atirador': (['Não se mexe.', 'Você está na minha mira.'], ['Nem ouviu o tiro.'], ['Me acharam...']),
+  '0incendiario': (['Chegou a lenha!'], ['Passou do ponto!'], ['Meus tanques! Não!']),
+  '0bruto': (['Saia da minha frente!'], ['Esmagado.'], ['Sistemas... caindo.']),
+  '0chefe': (['Comandante inimigo, aqui é a Colônia. Renda-se enquanto dá tempo.'], [], []),
+  '1coletor': (['Esta pedra tem dono.'], ['Virou cascalho.'], ['Volto ao chão.']),
+  '1soldado': (['Sinto cheiro de carne.', 'Você vai arder.'], ['Só sobrou cinza.', 'Mais um para o fogo.'], ['Eu... me apago.', 'A brasa morre.']),
+  '1tanque': (['Pequeno. Macio. Quebrável.', 'A montanha viu você.'], ['Pó.'], ['Eu... desabo.']),
+  '1moto': (['Corra! Eu gosto quando correm!'], ['Atropelado!'], ['A roda parou.']),
+  '1caca': (['Olhe para cima.'], ['O céu levou mais um.'], ['O vento me espalha.']),
+  '1cria': (['Carne! Carne!'], ['Gostoso!'], ['Quebrou!']),
+  '1medico': (['Sua luz é fraca.'], ['Esse não acende mais.'], ['O âmbar... racha.']),
+  '1atirador': (['Você já está no meu alcance.'], ['Atravessado.'], ['A ponta... quebrou.']),
+  '1incendiario': (['Venha se aquecer!'], ['Derretido!'], ['A Fornalha esfria.']),
+  '1bruto': (['Eu vou te partir ao meio!', 'Fuja, bichinho.'], ['Quebrou fácil.'], ['A montanha... caiu.']),
+  '1chefe': (['Nós já estávamos aqui antes do seu sol. A pedra vai enterrar você.'], [], []),
+  '2coletor': (['Não pisa na minha horta!'], ['Virou adubo.'], ['Murchei.']),
+  '2soldado': (['Um corpo novo para crescer.', 'Respire fundo.'], ['Bom adubo.', 'Ele agora é nosso.'], ['Nós... brotamos de novo.', 'Outro nasce no meu lugar.']),
+  '2tanque': (['O bosque está com fome.'], ['Afundou no lodo.'], ['O casco... se abre.']),
+  '2moto': (['Achei! Achei!'], ['Pisei em cima!'], ['Minhas patas!']),
+  '2caca': (['O vento trouxe você até nós.'], ['Já está coberto.'], ['Caímos como folhas.']),
+  '2cria': (['Comida! Comida!'], ['Delícia!'], ['Ai! Ai!']),
+  '2medico': (['Você cheira a ferida.'], ['Esse eu deixo apodrecer.'], ['A seiva secou.']),
+  '2atirador': (['Fica quietinho.'], ['Dormiu.'], ['O veneno acabou.']),
+  '2incendiario': (['Você parece solúvel.'], ['Virou caldo!'], ['Vou estourar!']),
+  '2bruto': (['Pequeno. Mole. Meu.'], ['Amassado.'], ['O Colosso... apodrece.']),
+  '2chefe': (['Você já respirou os nossos esporos. Agora é só esperar.'], [], []),
+  '3coletor': (['Por favor, não suje o templo.'], ['Que tristeza. Que alívio.'], ['Terminei... de servir.']),
+  '3soldado': (['Nós esperávamos você.', 'Ajoelhe-se diante da luz.'], ['Descanse.', 'Uma sombra a menos.'], ['A luz... me chama.', 'Eu me apago em paz.']),
+  '3tanque': (['Curve-se.'], ['Silêncio, enfim.'], ['O pilar... rachou.']),
+  '3moto': (['Você está na minha órbita.'], ['Passei por ele.'], ['Saí da órbita!']),
+  '3caca': (['Você faz barulho demais.'], ['O céu está limpo.'], ['O véu se rasga.']),
+  '3cria': (['Uma sombra! Uma sombra!'], ['Apagou!'], ['Tão escuro...']),
+  '3medico': (['Você está doente de medo.'], ['Agora não dói mais.'], ['Perdoo você.']),
+  '3atirador': (['Vi você antes de você chegar.'], ['Como eu previ.'], ['Isso... eu não vi.']),
+  '3incendiario': (['Feche os olhos.'], ['Claro demais para ele.'], ['A noite... vence.']),
+  '3bruto': (['O julgamento chegou.'], ['Culpado.'], ['Quem... julga o juiz?']),
+  '3chefe': (['Nada pessoal. O mundo só fica mais bonito sem você.'], [], []),
+}
+# O comandante adversário fala no começo (v), ao lançar a bomba (n), com a sede em perigo (b), quando vence (w) e quando perde (l)
+CHEFES = {
+  '0': ('faber', .88, 1.02, RADIO, 'Bomba a caminho. Eu avisei.', 'Estão batendo na nossa porta! Todos para a Central!', 'Acabou. Recolham os seus feridos.', 'Boa luta, comandante. Hoje foi sua.'),
+  '1': ('cadu', .7, 1.12, PEDRA, 'Olhe para o céu. É a montanha que cai.', 'Você ousa rachar a Cratera?', 'Tudo volta a ser pedra.', 'A pedra... também cansa.'),
+  '2': ('cadu', .82, 1.1, FUNGO, 'O grande esporo caiu do galho. Abra a boca.', 'Você machucou a raiz! Todos! Todos! Todos!', 'Que jardim lindo você vai dar.', 'Você cortou o caule. A raiz continua aí embaixo.'),
+  '3': ('faber', .92, 1.15, LUZ, 'Vai nascer uma estrela. Bem em cima de você.', 'O Trono treme. Que atrevimento.', 'Enfim, silêncio.', 'Então a noite também sabe vencer.'),
+}
+for _k, (_v, _a, _d) in INIMIGO.items():
+    if _k.endswith('chefe'):
+        _b, _t, _r, _e, *_f = CHEFES[_k[0]]
+        FALAS['i' + _k] = (_b, _t, _r, _e, {'v': _v, 'n': _f[:1], 'b': _f[1:2], 'w': _f[2:3], 'l': _f[3:]})
+        continue
+    _s = FALAS.get(_k) or {'0': ('faber', .74, 1.1, ROBO), '1': ('cadu', .66, 1.12, PEDRA), '2': ('cadu', .68, 1.15, FUNGO), '3': ('faber', .72, 1.2, LUZ)}[_k[0]]
+    FALAS['i' + _k] = (*_s[:4], {'v': _v, 'k': _a, 'd': _d})
+
 
 def ff(*a, **k):
     return subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-y', *a], check=True, **k)
 
 
+def junta(pcm, idx, cat, texto, t, x):
+    """Mesmo volume para todas: corta o silêncio das pontas, normaliza pela média e limita os picos."""
+    import numpy as np
+    x = x / (np.max(np.abs(x)) + 1e-9) * .8
+    som = np.flatnonzero(np.abs(x) > .012)
+    x = x[max(0, som[0] - 400):som[-1] + 1800].copy()
+    x[-1500:] *= np.linspace(1, 0, 1500)
+    fala = x[np.abs(x) > .01]
+    x = np.tanh(x * .16 / max(1e-4, np.sqrt(np.mean(fala ** 2)))) * .95
+    d = len(x) / TAXA
+    idx.setdefault(cat, []).append([round(t, 3), round(d, 3), texto])
+    pcm += (x * 32767).astype('<i2').tobytes() + bytes(int(PAUSA * TAXA) * 2)
+    return pcm, len(pcm) / 2 / TAXA
+
+
+def altura(x, f):
+    """A mesma fala numa garganta maior (f < 1) ou menor (f > 1), sem mudar a duração."""
+    import numpy as np
+    f, tempo = min(1.7, max(.42, f)), []
+    k = 1 / f
+    while k > 2:
+        tempo, k = tempo + ['atempo=2'], k / 2
+    cru = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'f32le', '-ar', str(TAXA), '-ac', '1', '-i', '-', '-af', ','.join([f'asetrate={int(TAXA * f)}', f'aresample={TAXA}', *tempo, f'atempo={k:.4f}']), '-f', 'f32le', '-'],
+                         input=x.astype('<f4').tobytes(), stdout=subprocess.PIPE, check=True).stdout
+    y = np.frombuffer(cru, '<f4').astype(float)
+    return np.pad(y, (0, max(0, len(x) - len(y))))[:len(x)]
+
+
+# Nome próprio de cada personagem, igual ao que aparece no jogo; vira o nome do arquivo.
+TIPOS = 'coletor soldado tanque moto caca cria medico atirador incendiario bruto chefe'.split()
+NOMES = {'0': 'colonia coletor soldado tanque moto caca galgo medico atirador incendiario bruto comandante',
+         '1': 'basalto cavador lasca ariete rastro cinza estilha ambar agulhao fornalha bruto comandante',
+         '2': 'micelio colhedor esporo carapaca saltador revoada larvim seiva ferrao acido colosso comandante',
+         '3': 'aureola servo vigilia pilar cometa veu centelha graca olhar fulgor juizo comandante'}
+
+
+def arquivo(chave):
+    faccao, *nomes = NOMES[chave.lstrip('i')[0]].split()
+    return f"{faccao}_{nomes[TIPOS.index(chave.lstrip('i')[1:])]}" + ('_inimigo' if chave[0] == 'i' and not chave.endswith('chefe') else '')
+
+
 def personagem(args):
     chave, modelos = args
+    import numpy as np
+    import criaturas as cr
     from piper import PiperVoice, SynthesisConfig
+    raca = chave.lstrip('i')[0]  # só a Colônia (0) tem voz de gente
     base, tom, dur, efeito, falas = FALAS[chave]
     voz = PiperVoice.load(os.path.join(modelos, base + '.onnx'))
     # A mudança de tom por reamostragem altera a velocidade; a duração pedida ao modelo compensa.
@@ -232,6 +337,13 @@ def personagem(args):
     with tempfile.TemporaryDirectory() as tmp:
         for cat, textos in falas.items():
             for texto in textos:
+                if raca != '0':
+                    r = cr.semente(chave + cat + texto)
+                    x = np.concatenate([np.frombuffer(c.audio_int16_bytes, '<i2') for c in voz.synthesize(texto, SynthesisConfig(length_scale=dur * 1.12, noise_scale=.7, noise_w_scale=.85))]) / 32768
+                    x = np.interp(np.arange(int(len(x) * TAXA / voz.config.sample_rate)) * voz.config.sample_rate / TAXA, np.arange(len(x)), x)
+                    x = {'1': cr.basalto, '2': cr.micelio, '3': cr.aureola}[raca](np.pad(x, 1500), tom, r, altura)
+                    pcm, t = junta(pcm, idx, cat, texto, t, x)
+                    continue
                 wav = os.path.join(tmp, 'f.wav')
                 with wave.open(wav, 'wb') as w:
                     voz.synthesize_wav(texto, w, syn_config=cfg)
@@ -241,20 +353,11 @@ def personagem(args):
                 filtro = (f'{corta},areverse,{corta},areverse,asetrate={int(sr * tom)},aresample={TAXA},'
                           f'apad=pad_dur=0.12,{efeito},aresample={TAXA}')
                 bruto = ff('-i', wav, '-af', filtro, '-ac', '1', '-f', 's16le', '-', stdout=subprocess.PIPE).stdout
-                # Mesmo volume para todas: normaliza pela média e limita os picos
-                import numpy as np
-                x = np.frombuffer(bruto, '<i2').astype(float) / 32768
-                fala = x[np.abs(x) > .01]
-                x = np.tanh(x * .16 / max(1e-4, np.sqrt(np.mean(fala ** 2)))) * .95
-                bruto = (x * 32767).astype('<i2').tobytes()
-                d = len(bruto) / 2 / TAXA
-                idx.setdefault(cat, []).append([round(t, 3), round(d, 3)])
-                pcm += bruto + bytes(int(PAUSA * TAXA) * 2)
-                t = len(pcm) / 2 / TAXA
+                pcm, t = junta(pcm, idx, cat, texto, t, np.frombuffer(bruto, '<i2').astype(float) / 32768)
     ff_in = ['-f', 's16le', '-ar', str(TAXA), '-ac', '1', '-i', '-']
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', *ff_in, '-b:a', '56k', os.path.join(RAIZ, 'a', 'voz', chave + '.mp3')],
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', *ff_in, '-b:a', '56k', os.path.join(RAIZ, 'a', 'voz', arquivo(chave) + '.mp3')],
                    input=bytes(pcm), check=True)
-    return chave, idx
+    return chave, {'arq': arquivo(chave), **idx}
 
 
 if __name__ == '__main__':
@@ -268,7 +371,7 @@ if __name__ == '__main__':
     with ProcessPoolExecutor(4) as ex:
         for chave, idx in ex.map(personagem, [(c, modelos) for c in quais]):
             indice[chave] = idx
-            print(chave, sum(map(len, idx.values())), 'falas')
+            print(idx['arq'], sum(len(v) for c, v in idx.items() if c != 'arq'), 'falas')
     with open(saida, 'w', encoding='utf-8', newline='\n') as f:
-        f.write('/* Gerado por ferramentas/vozes.py: [início, duração] em segundos de cada fala em a/voz/. */\n')
-        f.write(cab + json.dumps(indice, separators=(',', ':')) + ';\n')
+        f.write('/* Gerado por ferramentas/vozes.py: [início, duração, texto], em segundos, de cada fala em a/voz/. */\n')
+        f.write(cab + json.dumps(indice, ensure_ascii=False, separators=(',', ':')) + ';\n')
