@@ -1,0 +1,3 @@
+{$DOMINIO} {
+	reverse_proxy jogo:3000
+}

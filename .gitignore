@@ -4,3 +4,5 @@ scmV1_81/
 copias/
 __pycache__/
 undefined.*
+.env
+compose.override.yml

@@ -191,11 +191,11 @@ Abra http://localhost:3000. Para testar o online sozinho, use uma janela normal 
 
 ## Colocar no ar
 
-O projeto traz `Dockerfile`, `railway.json` e `render.yaml`.
+O projeto traz `Dockerfile`, `compose.yml`, `railway.json` e `render.yaml`.
 
 **Railway:** crie um projeto a partir do repositório, adicione um volume montado em `/dados` e gere um domínio na aba de rede.
 **Render:** use "New > Blueprint" apontando para o repositório. O disco persistente exige plano pago.
-**Servidor próprio:** `docker build -t frente-viva . && docker run -d -p 3000:3000 -v fv-dados:/dados frente-viva`, com Caddy ou Nginx na frente para o HTTPS.
+**Servidor próprio (VPS da Hostinger ou outro):** `compose.yml` liga o jogo e o HTTPS juntos. O passo a passo está em [PUBLICAR.md](PUBLICAR.md).
 
 Pontos importantes:
 
