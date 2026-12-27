@@ -1,3 +1,7 @@
 node_modules
 *.db*
 copias/
+scmV1_81/
+.git
+ferramentas/
+modelos/

@@ -2,3 +2,5 @@ node_modules
 *.db*
 scmV1_81/
 copias/
+__pycache__/
+undefined.*
