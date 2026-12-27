@@ -127,7 +127,7 @@ function ik(l, B, alvo) { // alvo já no espaço do corpo
 const alvo = V();
 // o: { esc: escala da malha, agora, caido: segundos desde a morte (só nos caídos) }
 function anima(e, dt, now, o) {
-  const r = e.rig, d = r.d, B = r.B, s = now / 1000, esc = o.esc || 1; dt = Math.min(dt, .1);
+  const r = e.rig, d = r.d, B = r.B, ID = o.caido === undefined ? e.id : e.id % 4 /* só quatro poses de caído: game.js junta os corpos iguais num desenho só */, s = o.caido === undefined ? now / 1000 : 0, esc = o.esc || 1; dt = Math.min(dt, .1);
   // direção e velocidade no referencial da unidade, tiradas do deslocamento de verdade
   const mx = e.x - (r.x ?? e.x), mz = e.z - (r.z ?? e.z), sy = sin(e.yaw), cy = cos(e.yaw); r.x = e.x; r.z = e.z; let dist = Math.hypot(mx, mz); if (dist > 4) dist = 0;
   const v = dist / Math.max(dt, .004); r.vel += (v - r.vel) * Math.min(1, dt * 10); const anda = r.vel > .35 && o.caido === undefined; if (dist > .002) { const lx = (mx * cy - mz * sy) / dist, lz = (mx * sy + mz * cy) / dist, k = Math.min(1, dt * 12); r.dx += (lx - r.dx) * k; r.dz += (lz - r.dz) * k; }
@@ -140,13 +140,13 @@ function anima(e, dt, now, o) {
   else if (d.voa) { rx = r.dz * .2 * amt * (d.ar ? 0 : 1); rz = -r.dx * .2 * amt; }
   else { const g = d.pesado ? .07 : d.galope ? .1 : .035; y += (d.galope ? sin(f2) * g : cos(f2 * 2) * g * .6) * amt + sin(s * 1.4 + e.id) * .018 * (1 - amt) - c.tiro * .03; rx = (d.galope ? cos(f2) * .13 : .02 * cos(f2 * 2)) * amt + c.tiro * .06 - c.bote * .12; rz = sin(f2) * (d.pesado ? .045 : .025) * amt; }
   if (o.y > .15 && d.hum) { rx -= .12; } // no ar, durante o pulo
-  let solta = 0; if (o.caido !== undefined) { const t = o.caido; solta = sst(0, .7, t); if (!d.hum && !d.voa) { y -= (d.cy - (d.solo || d.cy * .42)) * solta * solta; rz += (e.id % 2 ? 1 : -1) * .3 * solta; rx += .12 * solta; } }
+  let solta = 0; if (o.caido !== undefined) { const t = o.caido; solta = sst(0, .7, t); if (!d.hum && !d.voa) { y -= (d.cy - (d.solo || d.cy * .42)) * solta * solta; rz += (ID % 2 ? 1 : -1) * .3 * solta; rx += .12 * solta; } }
   C0.position.set(px, y, 0); C0.rotation.set(rx, ry, rz); r.bob = y - d.cy; C0.updateMatrix(); Mi.copy(C0.matrix).invert();
   (d.partes || []).forEach((p, i) => { const b = B[i + 1]; b.rotation.set(0, 0, 0); b.position.set(p.x, p.y, p.z); if (o.caido === undefined) { p.a(b, e, c); } const q = d.abs[p.p || 0]; b.position.x -= q[1]; b.position.y -= q[2]; b.position.z -= q[3];
-    if (o.caido !== undefined) { const t = o.caido, a = e.id * 1.3 + i * 2.4; if (d.voa && !d.ar) { const k = Math.min(1, t * 1.6); b.position.x += cos(a) * k * .55; b.position.z += sin(a) * k * .55; b.rotation.set(sin(a) * k * 1.4, a * k, cos(a) * k); } else if (d.hum) b.rotation.set([.18, .5, -.55][i] * solta, [.15, .5, .25][i] * solta * (e.id % 2 ? 1 : -1), 0); else b.rotation.x = -.3 * solta; } });
+    if (o.caido !== undefined) { const t = o.caido, a = ID * 1.3 + i * 2.4; if (d.voa && !d.ar) { const k = Math.min(1, t * 1.6); b.position.x += cos(a) * k * .55; b.position.z += sin(a) * k * .55; b.rotation.set(sin(a) * k * 1.4, a * k, cos(a) * k); } else if (d.hum) b.rotation.set([.18, .5, -.55][i] * solta, [.15, .5, .25][i] * solta * (ID % 2 ? 1 : -1), 0); else b.rotation.x = -.3 * solta; } });
   (d.pernas || []).forEach((l, i) => {
     const L = l.L; if (!L.loc) L.loc = [L.H.x - d.abs[0][1], L.H.y - d.abs[0][2], L.H.z - d.abs[0][3]];
-    if (d.tentaculos) { const w = s * 2.2 + l.o * 6.3 + e.id, k = .12 + .06 * amt; B[L.i].rotation.set(sin(w) * k + r.dz * -.35 * amt, 0, cos(w * .9) * k + r.dx * .35 * amt); B[L.i + 1].rotation.set(sin(w - 1.1) * k * 1.8 + r.dz * -.3 * amt, 0, cos(w * .9 - 1.1) * k * 1.8); return; }
+    if (d.tentaculos) { const w = s * 2.2 + l.o * 6.3 + ID, k = .12 + .06 * amt; B[L.i].rotation.set(sin(w) * k + r.dz * -.35 * amt, 0, cos(w * .9) * k + r.dx * .35 * amt); B[L.i + 1].rotation.set(sin(w - 1.1) * k * 1.8 + r.dz * -.3 * amt, 0, cos(w * .9 - 1.1) * k * 1.8); return; }
     const p = fr(e.fase + l.o); let k, up = 0; if (p < d.no) k = .5 - p / d.no; else { const q = (p - d.no) / (1 - d.no); k = -.5 + q * q * (3 - 2 * q); up = sin(q * PI) * d.sobe * (d.hum ? .55 + .6 * curto : 1); if (d.hum) up += Math.max(0, sin(q * PI * 1.0)) * .1 * curto; }
     alvo.copy(L.F); alvo.x += r.dx * k * S * amt; alvo.z += r.dz * k * S * amt; alvo.y += up * amt; if (d.hum) alvo.x += (l.h[0] > 0 ? .035 : -.035) * (1 - amt), alvo.z += (l.h[0] > 0 ? .1 : -.1) * (1 - amt); if (o.y > .15 && d.hum) { alvo.y += .22; alvo.z += l.h[0] > 0 ? .16 : -.12; }
     if (solta) { if (d.hum) { alvo.y += (l.h[0] > 0 ? .3 : .12) * solta; alvo.z += (l.h[0] > 0 ? -.05 : .12) * solta; } else { const q = 1 + .22 * solta; alvo.x *= q; alvo.z *= q; alvo.y += (i % 2 ? .12 : .02) * solta * d.cy; } }

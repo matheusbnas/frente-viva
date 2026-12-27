@@ -54,13 +54,13 @@ const BUMP = `vec3 fvB(vec3 n,float h,float k){vec3 p=-vViewPosition;vec3 dx=dFd
 vec3 fvT(sampler2D t,vec3 p,vec3 n){vec3 w=pow(abs(n),vec3(5.));w/=w.x+w.y+w.z;return texture2D(t,p.zy).rgb*w.x+texture2D(t,p.xz).rgb*w.y+texture2D(t,p.xy).rgb*w.z;}`;
 // O contorno (fvRim) pinta a borda das unidades com a cor da facção para destacar a silhueta vista de cima
 function makeMat(kind) { // 'metal', 'pedra' (Basalto) e 'rocha' (cenário)
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 1 }), metal = kind !== 'pedra' && kind !== 'rocha', rocha = kind === 'rocha', S = rocha ? '.11' : '.42';
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 1 }), metal = kind !== 'pedra' && kind !== 'rocha', rocha = kind === 'rocha', GIRA = rocha ? '#ifdef USE_SKINNING' : '#if defined(USE_SKINNING)||defined(USE_INSTANCING)', S = rocha ? '.11' : '.42';
   m.customProgramCacheKey = () => 'fv' + kind;
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aMat;attribute vec3 aDet;varying vec4 vMat;varying vec3 vOP,vON,vDe,vWp;\n#ifdef USE_SKINNING\nvarying mat3 vSk;\n#endif').replace('#include <begin_vertex>', `#include <begin_vertex>\n#ifdef USE_SKINNING\nvSk=mat3(skinMatrix);\n#endif\nvMat=aMat;vOP=position;vON=normal;vDe=aDet;vec4 wq=vec4(position,1.);\n#ifdef USE_INSTANCING\nwq=instanceMatrix*wq;\n#endif\nvWp=(modelMatrix*wq).xyz;`);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aMat;attribute vec3 aDet;varying vec4 vMat;varying vec3 vOP,vON,vDe,vWp;\n' + GIRA + '\nvarying mat3 vSk;\n#endif').replace('#include <begin_vertex>', `#include <begin_vertex>\n#ifdef USE_SKINNING\nvSk=mat3(skinMatrix);\n#endif${rocha ? '' : '\n#ifdef USE_INSTANCING\nvSk=mat3(instanceMatrix);\n#endif'}\nvMat=aMat;vOP=position;vON=normal;vDe=aDet;vec4 wq=vec4(position,1.);\n#ifdef USE_INSTANCING\nwq=instanceMatrix*wq;\n#endif\nvWp=(modelMatrix*wq).xyz;`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vMat;varying vec3 vOP,vON,vDe,vWp;
-#ifdef USE_SKINNING
+${GIRA}
 varying mat3 vSk;
 #endif
 uniform mat3 normalMatrix;uniform float uT;uniform vec4 uTp;uniform sampler2D tN,tH,${metal ? 'tP,tM' : 'rC,rN'};`)
@@ -83,21 +83,28 @@ void main() {`)
         : `vec3 rw=fvT(rC,dp*${S},oN);rw*=rw;vec3 rb=fvT(rC,dp*${S}*.27+.3,oN);float L=dot(rw,vec3(.33))*7.5,L2=dot(rb,vec3(.33))*2.9,ro1,ro2;nObj=fvN(rN,dp*${S},oN,${rocha ? '1.25' : '.9'},ro1);${rocha ? 'nObj=fvN(rN,vOP*.027+.3,nObj,.7,ro2);' : ''}
           diffuseColor.rgb*=mix(1.,(.25+.85*L)*(.5+.5*L2)*(1.+${rocha ? '.0' : '.9*max(vDe.z,0.)-.5*max(-vDe.z,0.)'}),1.-lit);fvR=(ro1-.6)*.5;
           ${rocha ? 'float band=fvT(tN,vec3(vOP.x*.008,vOP.y*.13+nz.r*.12,vOP.z*.008),vec3(1.,0.,0.)).r;diffuseColor.rgb*=.68+band*.65;diffuseColor.rgb=mix(diffuseColor.rgb,uTp.rgb*(.5+.6*min(L,1.1)),smoothstep(.95-.55*uTp.a,.95,nObj.y+(nz.r-.5)*.3)*min(1.,uTp.a*1.1));' : ''}`}
-        diffuseColor.rgb*=mix(1.,.35+.65*ao,1.-lit);`)
+        diffuseColor.rgb*=mix(1.,.35+.65*ao,1.-lit);
+#ifdef MORTO
+diffuseColor.rgb=mix(vec3(dot(diffuseColor.rgb,vec3(.33))),diffuseColor.rgb,.6)*(.55+.6*nz.r);
+#endif
+`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(vMat.y+fvR,.1,1.);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=fvM;')
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${metal ? 'normal=fvB(normal,fvH,1.-lit);' : '\n#ifdef USE_SKINNING\nnObj=vSk*nObj;\n#endif\nnormal=normalize(normalMatrix*nObj)*(gl_FrontFacing?1.:-1.);'}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${metal ? 'normal=fvB(normal,fvH,1.-lit);' : '\n' + GIRA + '\nnObj=vSk*nObj;\n#endif\nnormal=normalize(normalMatrix*nObj)*(gl_FrontFacing?1.:-1.);'}`)
       .replace('#include <lights_fragment_begin>', NUVEM('vWp.xz')).replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse*=ao;reflectedLight.indirectSpecular*=ao*ao;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         { /* luz da lava próxima, calculada em terreno.c: vem de baixo e some com a altura */ float lz=texture2D(tH,(vWp.xz+140.)/280.).a;vec3 nw=normalize((vec4(normal,0.)*viewMatrix).xyz);totalEmissiveRadiance+=(diffuseColor.rgb*2.6+.02)*lz*lz*4.*vec3(1.,.26,.045)*(.55-.45*nw.y)*exp(-max(vWp.y,0.)*.22)*ao*step(max(abs(vWp.x),abs(vWp.z)),139.);}
-        totalEmissiveRadiance+=diffuseColor.rgb*vMat.z*(.92+.08*sin(uT*3.+vOP.y*2.));
+        
+#ifndef MORTO
+totalEmissiveRadiance+=diffuseColor.rgb*vMat.z*(.92+.08*sin(uT*3.+vOP.y*2.));
         ${metal ? 'float fvNV=1.-clamp(dot(normalize(vViewPosition),normal),0.,1.);totalEmissiveRadiance+=diffuseColor.rgb*tec*fvNV*fvNV*fvNV*.35*ao;' : ''}
         ${kind !== 'rocha' ? `float fvLuz=clamp(dot(normal,normalize((viewMatrix*vec4(.55,.45,.62,0.)).xyz))*1.4,0.,1.);totalEmissiveRadiance+=mix(vec3(.10,.16,.22),diffuseColor.rgb,.5)*fvLuz*pow(1.-clamp(dot(normalize(vViewPosition),normal),0.,1.),2.)*.9*ao; /* contraluz fria: separa a figura do fundo */float fvRim=pow(1.-clamp(dot(normalize(vViewPosition),normal),0.,1.),3.);totalEmissiveRadiance+=${{ metal: 'vec3(.10,.42,.40)', pedra: 'vec3(.60,.17,.03)', pele: 'vec3(.34,.44,.06)', louca: 'vec3(.55,.16,.48)' }[kind]}*fvRim*(.3+.7*ao)*smoothstep(6.,38.,length(vViewPosition));` : ''}
-        ${kind === 'pedra' ? 'float vein=(1.-smoothstep(.0,.05,nz.b))*smoothstep(.45,.62,nz.r)*(1.-lit);totalEmissiveRadiance+=vec3(1.9,.30,.03)*vein*(.7+.3*sin(uT*2.+vOP.x*3.+vOP.y*2.));' : ''}`);
+        ${kind === 'pedra' ? 'float vein=(1.-smoothstep(.0,.05,nz.b))*smoothstep(.45,.62,nz.r)*(1.-lit);totalEmissiveRadiance+=vec3(1.9,.30,.03)*vein*(.7+.3*sin(uT*2.+vOP.x*3.+vOP.y*2.));' : ''}
+#endif`);
   }; return m;
 }
 const mats = { metal: makeMat('metal'), pedra: makeMat('pedra'), rocha: makeMat('rocha'), pele: makeMat('pele'), louca: makeMat('louca') };
-// S: com ossos; Q: máquina queimada; SM: criatura caída, com as luzes apagadas
-for (const n of ['metal', 'pedra', 'pele', 'louca']) { mats[n + 'S'] = makeMat(n); mats[n + 'S'].skinning = true; mats[n + 'Q'] = makeMat(n); mats[n + 'Q'].color.setScalar(.16); mats[n + 'SM'] = makeMat(n); mats[n + 'SM'].skinning = true; mats[n + 'SM'].color.setScalar(.42); }
+// S: com ossos; MORTO: sem luzes nem contorno, e com a cor lavada; Q: máquina queimada; SM: criatura caída, com as luzes apagadas; M: a mesma, já imóvel no chão
+for (const n of ['metal', 'pedra', 'pele', 'louca']) { mats[n + 'S'] = makeMat(n); mats[n + 'S'].skinning = true; mats[n + 'Q'] = makeMat(n); mats[n + 'Q'].color.setScalar(.16); mats[n + 'SM'] = makeMat(n); mats[n + 'SM'].skinning = true; mats[n + 'SM'].color.setScalar(.42); mats[n + 'M'] = makeMat(n); mats[n + 'M'].color.setScalar(.42); for (const q of ['Q', 'SM', 'M']) mats[n + q].defines.MORTO = 1; }
 
 // ── Geometria ──
 function fromTris(t) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(t, 3)); g.computeVertexNormals(); return g; }

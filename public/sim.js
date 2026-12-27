@@ -43,6 +43,34 @@ const RACAS = [
   { nome: 'Auréola', txt: 'Porcelana e luz. Poucos e caros, com escudo que volta.', hp: .8, custo: 1.2, tempo: 1.1, dano: 1.1, esc: .45 }
 ];
 const TAB = RACAS.map(k => Object.fromEntries(Object.entries(DEF).map(([t, D]) => { const n = { ...D }; if (k.hp && t !== 'alvo') { n.hp = Math.round(D.hp * k.hp / 5) * 5; n.cost = Math.round(D.cost * k.custo / 5) * 5; if (D.gas) n.gas = Math.round(D.gas * k.custo / 5) * 5; n.time = D.time * k.tempo; if (D.dmg && k.dano) n.dmg = D.dmg * k.dano; if (k.spd && D.spd) n.spd = D.spd * k.spd; if (k.regen) n.regen = k.regen; if (k.esc) n.esc = Math.round(n.hp * k.esc); if (t === 'cria' && k.cria) { n.n = k.cria; n.cost = 70; } } return [t, n]; })));
+// ───────── Poderes: um por tipo de tropa, ligado pelo jogador (comando 'poder') ─────────
+// dur: segundos ligado, rec: recarga contada do início. Enquanto dura: v velocidade, f dano, c cadência, al alcance a mais (m), s raio da explosão,
+// d dano sofrido, col colheita e conserto, n quantos tiros gastam o poder. Na hora: cura (fração da vida) e tremor (dano), dentro de raio.
+const PODER0 = {
+  coletor: { dur: 10, rec: 32, v: 1.5, col: 2, txt: 'Anda mais rápido e colhe e conserta em dobro.' },
+  soldado: { dur: 6, rec: 24, v: 1.35, c: 1.6, txt: 'Corre mais e atira mais rápido.' },
+  tanque: { dur: 9, rec: 28, v: .5, f: 1.9, al: 5, n: 2, txt: 'Os dois próximos tiros vão mais longe e doem quase o dobro. Anda devagar.' },
+  moto: { dur: 5, rec: 18, v: 1.65, d: .7, txt: 'Dispara na velocidade e fica mais difícil de ferir.' },
+  caca: { dur: 4, rec: 22, v: 1.2, c: 1.9, txt: 'Atira quase duas vezes mais rápido.' },
+  cria: { dur: 5, rec: 20, v: 1.4, f: 1.4, txt: 'Corre mais e morde mais forte.' },
+  bruto: { dur: 3, rec: 20, tremor: 34, raio: 8, txt: 'Bate no chão: fere e deixa lentos os inimigos em volta.' },
+  medico: { dur: 3, rec: 30, v: 1.2, cura: .3, raio: 9, txt: 'Cura na hora 30% da vida da tropa a pé em volta.' },
+  atirador: { dur: 12, rec: 26, f: 2.4, al: 5, n: 1, txt: 'O próximo tiro vai mais longe e vale mais que o dobro.' },
+  incendiario: { dur: 4, rec: 22, f: 1.5, al: 3.5, txt: 'O jato alcança mais longe e queima mais.' },
+  guardiao: { dur: 7, rec: 28, v: .75, d: .4, txt: 'Segura 60% do dano que vem de qualquer lado. Anda devagar.' },
+  granadeiro: { dur: 5, rec: 26, c: 2.4, s: 1.25, txt: 'Lança granadas em série, com explosão maior.' }
+};
+const PODNOME = {
+  coletor: ['Turbina', 'Broca em brasa', 'Fome de raiz', 'Mãos de luz'], soldado: ['Adrenalina', 'Sangue de lava', 'Febre de esporos', 'Salva solar'],
+  tanque: ['Tiro de cerco', 'Coração de magma', 'Cuspe gigante', 'Lança da aurora'], moto: ['Nitro', 'Pedra que rola', 'Salto longo', 'Cauda de cometa'],
+  caca: ['Rajada dupla', 'Chuva de cinza', 'Nuvem de ferrões', 'Véu cortante'], cria: ['Instinto de caça', 'Estilhaço vivo', 'Frenesi', 'Centelha acesa'],
+  bruto: ['Pisão de aço', 'Terremoto', 'Raiz que treme', 'Sentença'], medico: ['Kit de emergência', 'Calor da terra', 'Banho de seiva', 'Bênção'],
+  atirador: ['Tiro certeiro', 'Ponta de obsidiana', 'Ferrão venenoso', 'Olho do sol'], incendiario: ['Jato máximo', 'Boca de fornalha', 'Vômito ácido', 'Clarão'],
+  guardiao: ['Posição firme', 'Pele de granito', 'Casca grossa', 'Égide total'], granadeiro: ['Chuva de granadas', 'Erupção', 'Trufas em série', 'Estrela partida']
+};
+// O toque de cada facção vale para todos os poderes dela. r: vida recuperada por segundo (fração); e: escudo devolvido ao ligar (fração)
+const TOQUE = [{ txt: 'Poderes da Colônia duram 25% mais.' }, { txt: 'Com o poder ligado, o Basalto sofre 20% menos dano.', d: .8 }, { txt: 'Com o poder ligado, o Micélio recupera vida.', r: .04 }, { txt: 'Ao ligar, a Auréola recupera 30% do escudo.', e: .3 }];
+const PODER = TOQUE.map((q, k) => Object.fromEntries(Object.entries(PODER0).map(([t, P]) => [t, { ...P, nome: PODNOME[t][k], dur: k ? P.dur : P.dur * 1.25, d: (P.d || 1) * (q.d || 1), r: q.r, e: q.e }])));
 // Socorro: o Médico cura quem é de carne (ou de pedra viva) e o Coletor conserta máquinas e prédios.
 // O conserto completo leva o tempo de fabricação da peça e custa 25% do minério dela; a cura é de graça.
 const VIVOS = ['soldado', 'medico', 'atirador', 'incendiario', 'guardiao', 'granadeiro', 'cria', 'bruto'], CONSERTO = { custo: .25, alcance: 2.6 };
@@ -141,18 +169,18 @@ function collide(u, r, solids) {
 
 // Movimento em primeira pessoa. O cliente usa a mesma função para prever a própria posição.
 function driveStep(u, i, dt, solids, M) {
-  const D = u.D || DEF[u.t], px = u.x, pz = u.z; u.aim = i.yaw; u.pitch = i.pitch;
+  const D = u.D || DEF[u.t], spd = D.spd * (u.vk || 1), px = u.x, pz = u.z; u.aim = i.yaw; u.pitch = i.pitch;
   if (u.t === 'moto') { // a moto acelera e freia; o corpo segue o mouse, mais devagar quanto maior a velocidade
-    u.v = u.v || 0; const top = D.spd * (i.run ? 1.55 : 1.2);
+    u.v = u.v || 0; const top = spd * (i.run ? 1.55 : 1.2);
     u.v += (i.f > 0 ? (top - u.v) * 1.6 : i.f < 0 ? (-top * .3 - u.v) * 2.4 : -u.v * 1.1) * dt;
     u.yaw = turn(u.yaw, i.yaw, (3.4 - Math.min(1.6, Math.abs(u.v) / top * 1.6)) * dt);
     const [a, b] = fwd(u.yaw); u.x += a * u.v * dt; u.z += b * u.v * dt;
   } else if (u.t === 'tanque') {
     u.yaw -= i.s * 1.5 * dt;
-    const [a, b] = fwd(u.yaw), v = i.f * D.spd * (i.f < 0 ? .7 : 1.35) * dt; u.x += a * v; u.z += b * v;
+    const [a, b] = fwd(u.yaw), v = i.f * spd * (i.f < 0 ? .7 : 1.35) * dt; u.x += a * v; u.z += b * v;
   } else {
     u.yaw = i.yaw;
-    const [a, b] = fwd(i.yaw), l = hyp(i.f, i.s) || 1, v = D.spd * (i.run ? 1.6 : 1.1) * dt / l;
+    const [a, b] = fwd(i.yaw), l = hyp(i.f, i.s) || 1, v = spd * (i.run ? 1.6 : 1.1) * dt / l;
     const c = D.air ? Math.cos(i.pitch) : 1;
     u.x += (a * i.f * c - b * i.s) * v; u.z += (b * i.f * c + a * i.s) * v;
     if (D.air) u.y = clamp(u.y + (Math.sin(i.pitch) * i.f * v) + i.up * 9 * dt, 3, 32);
@@ -232,8 +260,17 @@ class Sim {
     }
     const d = hyp(dx, dz); if (d < .01) return;
     const y = face(dx, dz); u.yaw = turn(u.yaw, y, (u.t === 'tanque' ? 3 : 9) * dt);
-    const k = Math.min(d, D.spd * (D.air || !this.M.naAgua(u.x, u.z) ? 1 : .6) * dt * (u.t === 'tanque' && Math.abs(turn(u.yaw, y, 9) - u.yaw) > .8 ? .25 : 1)) / d;
+    const k = Math.min(d, D.spd * (u.vk || 1) * (D.air || !this.M.naAgua(u.x, u.z) ? 1 : .6) * dt * (u.t === 'tanque' && Math.abs(turn(u.yaw, y, 9) - u.yaw) > .8 ? .25 : 1)) / d;
     u.x += dx * k; u.z += dz * k; u.moving = 1;
+  }
+  // Efeito k do poder ligado; p é o valor de quem está sem poder
+  ef(u, k, p = 1) { return u.pf > this.time ? PODER[this.raca[u.team]][u.t][k] ?? p : p; }
+  gasta(u) { if (u.pn > 0 && u.pf > this.time && --u.pn <= 0) u.pf = this.time; }
+  poder(u) {
+    const P = PODER[this.raca[u.team]][u.t]; if (!P || u.dead || u.pc > this.time) return false; const perto = e => !e.dead && hyp(e.x - u.x, e.z - u.z) - e.r < P.raio;
+    if (P.cura) { const f = this.own(u.team, e => VIVOS.includes(e.t) && e.hp < e.D.hp && perto(e)); if (!f.length) return false; for (const e of f) { e.hp = Math.min(e.D.hp, e.hp + e.D.hp * P.cura); this.ev.push(['c', u.id, e.id, 1]); } } // sem ninguém ferido, não gasta
+    if (P.tremor) { const f = this.own(1 - u.team, e => !e.D.air && perto(e)); if (!f.length) return false; for (const e of f) { this.hurt(e, P.tremor, u); e.lento = this.time + 3; } }
+    u.pf = this.time + P.dur; u.pc = this.time + P.rec; u.pn = P.n || 0; if (P.e && u.D.esc) u.esc = Math.min(u.D.esc, u.esc + u.D.esc * P.e); this.ev.push(['P', u.id, u.t, u.x, u.y, u.z]); return true;
   }
   can(u, e) { return !u.D.cura && !(u.D.noAir && e.D.air); }
   sight(u, e) {
@@ -250,7 +287,7 @@ class Sim {
   hurt(e, dmg, by) {
     if (e.prot > this.time) return; // herói que acabou de voltar
     if (e.t === 'guardiao' && by.x !== undefined && Math.abs(turn(e.aim, face(by.x - e.x, by.z - e.z), 9) - e.aim) < 1.05) dmg *= ESCUDO;
-    if (e.firme) dmg *= e.firme; // personagem com nome aguenta mais
+    dmg *= this.ef(e, 'd'); if (e.firme) dmg *= e.firme; // personagem com nome aguenta mais
     const m = by.D.vs || {}; dmg *= (1 + .12 * this.up[by.team].arma) * (1 - .1 * this.up[e.team].couraca) * (e.D.b ? m.predio || 1 : m[e.t] || (e.D.inf && m.soldado) || 1);
     if (e.esc > 0) { const a = Math.min(e.esc, dmg); e.esc -= a; dmg -= a; } e.hp -= dmg; e.hit = this.time;
     if (e.hp <= 0 && !e.dead) { e.dead = 1; this.stats[by.team].k++; this.stats[e.team].l++; }
@@ -262,20 +299,23 @@ class Sim {
     for (const e of this.ents.values()) if (e.team !== u.team && e !== skip && Math.abs(e.y - y) < 4) { const d = hyp(e.x - x, e.z - z) - e.r; if (d < R) this.hurt(e, dmg * (d < 1 ? .8 : .5), u); }
   }
   shoot(u, e) {
-    if (u.D.melee) { u.cd = u.D.cdt; this.ev.push(['b', u.id, u.t, (u.x + e.x) / 2, e.y + 1, (u.z + e.z) / 2, e.x, e.y, e.z]); return this.hurt(e, u.D.dmg, u); }
-    u.cd = u.D.cdt; this.ev.push(['s', u.id, u.t, u.x, u.y + (u.D.air ? 0 : u.D.b ? 4.6 : 1.5), u.z, e.x, e.y + (e.D.b ? 2 : 1), e.z, 1]);
-    this.hurt(e, u.D.dmg, u); if (u.D.splash) this.blast(e.x, e.y, e.z, u, u.D.dmg, e);
+    const dmg = u.D.dmg * this.ef(u, 'f'), cdt = u.D.cdt / this.ef(u, 'c'), R = (u.D.splash || 0) * this.ef(u, 's'); this.gasta(u);
+    if (u.D.melee) { u.cd = cdt; this.ev.push(['b', u.id, u.t, (u.x + e.x) / 2, e.y + 1, (u.z + e.z) / 2, e.x, e.y, e.z]); return this.hurt(e, dmg, u); }
+    u.cd = cdt; this.ev.push(['s', u.id, u.t, u.x, u.y + (u.D.air ? 0 : u.D.b ? 4.6 : 1.5), u.z, e.x, e.y + (e.D.b ? 2 : 1), e.z, 1]);
+    this.hurt(e, dmg, u); if (R) this.blast(e.x, e.y, e.z, u, dmg, e, R);
   }
   // Tiro em primeira pessoa: raio a partir do olho, bloqueado por rochas e pelo chão.
   // Pontos fracos dobram o dano: cabeça do soldado, traseira do tanque e do bruto, motor do caça.
   trigger(u) {
     if (u.D.cura || u.t === 'coletor') { const e = this.miraAliado(u); if (e) { u.cd = .25; this.socorre(u, e, .25); return; } if (u.D.cura) { u.cd = .1; return; } }
-    if (!u.D.armas) { u.cd = u.D.cdt * .85; return this.ray(u, { dmg: u.D.dmg * 1.35, range: u.D.melee ? 3.2 : u.D.range * 2.4, splash: u.D.splash, esp: 0 }, 0); }
+    const c = this.ef(u, 'c'), pw = { f: this.ef(u, 'f'), s: this.ef(u, 's'), al: 1 + this.ef(u, 'al', 0) / u.D.range };
+    if (!u.D.armas) { u.cd = u.D.cdt * .85 / c; this.ray(u, { dmg: u.D.dmg * 1.35, range: u.D.melee ? 3.2 : u.D.range * 2.4, splash: u.D.splash, esp: 0 }, 0, pw); return this.gasta(u); }
     const a = ARMAS[u.arma]; if (u.rl > 0) return; if (u.mun[u.arma] <= 0) { if (u.res[u.arma] > 0) u.rl = a.rec; else u.cd = .3; return; }
-    u.cd = a.cdt; u.mun[u.arma]--; for (let i = 0; i < (a.pel || 1); i++) this.ray(u, { ...a, esp: a.esp * (u.drive.mira ? .12 : 1) }, u.arma);
+    u.cd = a.cdt / c; u.mun[u.arma]--; for (let i = 0; i < (a.pel || 1); i++) this.ray(u, { ...a, esp: a.esp * (u.drive.mira ? .12 : 1) }, u.arma, pw); this.gasta(u);
     if (!u.mun[u.arma] && u.res[u.arma] > 0) u.rl = a.rec;
   }
-  ray(u, a, w) {
+  ray(u, a, w, pw) {
+    a = { ...a, dmg: a.dmg * pw.f, range: a.range * pw.al, splash: a.splash && a.splash * pw.s };
     const D = u.D, r1 = Math.random() * 6.283, r2 = Math.sqrt(Math.random()) * a.esp, yaw = u.aim + Math.cos(r1) * r2, pit = u.pitch + Math.sin(r1) * r2;
     const ox = u.x, oy = u.y + D.eye, oz = u.z, c = Math.cos(pit), dx = -Math.sin(yaw) * c, dy = Math.sin(pit), dz = -Math.cos(yaw) * c;
     let t = a.range, hit = null, crit = 0; if (dy < 0) t = Math.min(t, -oy / dy); const A = dx * dx + dz * dz || 1e-6;
@@ -299,7 +339,7 @@ class Sim {
   ve(team, x, z, r = 0) { for (const u of this.ents.values()) if (u.team === team && hyp(u.x - x, u.z - z) < u.D.vis * (u.drive ? 2.6 : 1) + r) return true; return false; }
   // Um pulso de cura ou conserto. Devolve falso quando falta minério para continuar.
   socorre(u, e, dt) {
-    const cura = u.D.cura; let n = Math.min(e.D.hp - e.hp, (cura || e.D.hp / e.D.time) * dt);
+    const cura = u.D.cura; let n = Math.min(e.D.hp - e.hp, (cura || e.D.hp / e.D.time) * this.ef(u, 'col') * dt);
     if (!cura) { u.divida = (u.divida || 0) + e.D.cost * CONSERTO.custo * n / e.D.hp; const c = Math.floor(u.divida); if (c > this.ore[u.team]) { u.divida = 0; return false; } this.ore[u.team] -= c; u.divida -= c; }
     e.hp += n; if (!(u.puls > this.time)) { u.puls = this.time + .22; this.ev.push(['c', u.id, e.id, cura ? 1 : 0]); } return true;
   }
@@ -340,6 +380,7 @@ class Sim {
       }
       case 'attack': { const e = this.ents.get(c.t); if (e && e.team !== team) for (const u of us) u.order = this.can(u, e) ? { k: 'attack', id: e.id } : { k: 'amove', x: e.x, z: e.z }; break; }
       case 'gather': { const n = this.nodes[c.n | 0]; if (n) for (const u of us) u.order = u.t === 'coletor' ? { k: 'gather', n: n.i } : { k: 'move', x: n.x, z: n.z }; break; }
+      case 'poder': { const L = Array.isArray(c.ids) ? [...new Set(c.ids.slice(0, 120))].map(mine) : []; for (const u of L) if (u && !u.D.b) this.poder(u); break; } // vale também para quem está sendo pilotado
       case 'stop': for (const u of us) u.order = { k: 'idle' }; break;
       case 'build': {
         const D = Object.hasOwn(DEF, c.t) && this.tab(team)[c.t], u = us.find(u => u.t === 'coletor');
@@ -394,12 +435,12 @@ class Sim {
   }
 
   unit(u, dt) {
-    u.cd = Math.max(0, u.cd - dt); u.moving = 0; const D = u.D, o = u.order;
+    u.cd = Math.max(0, u.cd - dt); u.moving = 0; const D = u.D, o = u.order, al = this.ef(u, 'al', 0); u.vk = this.ef(u, 'v') * (u.lento > this.time && !u.drive ? .5 : 1);
     if (u.drive) { driveStep(u, u.drive, dt, this.solids, this.M); if (u.rl > 0 && (u.rl -= dt) <= 0) { u.rl = 0; const n = Math.min(ARMAS[u.arma].pente - u.mun[u.arma], u.res[u.arma]); u.mun[u.arma] += n; u.res[u.arma] -= n; u.recargas = (u.recargas || 0) + 1; } if (u.drive.fire && u.cd <= 1e-6) this.trigger(u); return; }
     if (D.air) u.y += clamp(9 - u.y, -6 * dt, 6 * dt);
     else if (this.perigo && Math.abs(u.z - u.x) * q2 < this.M.faixa) { // alarme de cheia: sai do leito e, por fim, das pontes; quem está trocando tiro no leito fica e arrisca
-      const [d, px, pz] = this.M.rioPerto(u.x, u.z), p = this.M.ponteEm(u.x, u.z), al = D.army && this.ents.get(o.k === 'attack' ? o.id : u.tg);
-      if (d < RIO_CHEIO + 1.5 && (p ? this.perigo > 1 : !al || hyp(al.x - u.x, al.z - u.z) - al.r > D.range)) {
+      const [d, px, pz] = this.M.rioPerto(u.x, u.z), p = this.M.ponteEm(u.x, u.z), rival = D.army && this.ents.get(o.k === 'attack' ? o.id : u.tg);
+      if (d < RIO_CHEIO + 1.5 && (p ? this.perigo > 1 : !rival || hyp(rival.x - u.x, rival.z - u.z) - rival.r > D.range)) {
         let dx = u.x - px, dz = u.z - pz;
         if (p) { // termina a travessia se der tempo; senão, corre para a ponta mais perto
           const lado = (x, z) => (z - p.z) * p.tx - (x - p.x) * p.tz, m = o.x !== undefined ? o : this.ents.get(o.id), s = (m && this.time % RIO_CICLO < RIO_FECHA + 5 ? lado(m.x, m.z) : lado(u.x, u.z)) < 0 ? -1 : 1; dx = -p.tz * s; dz = p.tx * s;
@@ -422,11 +463,11 @@ class Sim {
     let tgt = null;
     if (o.k === 'attack') { tgt = this.ents.get(o.id); if (!tgt) { u.order = o.back || { k: 'idle' }; return; } if (o.soft && (!this.can(u, tgt) || hyp(tgt.x - u.x, tgt.z - u.z) > 45)) { u.order = { k: 'idle' }; return; } }
     else if (D.army && (o.k === 'idle' || o.k === 'amove')) {
-      u.look -= dt; if (u.look <= 0) { u.look = .3; const e = this.acquire(u, D.agg || D.range + 5); u.tg = e ? e.id : 0; } tgt = this.ents.get(u.tg);
+      u.look -= dt; if (u.look <= 0) { u.look = .3; const e = this.acquire(u, (D.agg || D.range + 5) + al); u.tg = e ? e.id : 0; } tgt = this.ents.get(u.tg);
     }
     if (tgt) {
       const dx = tgt.x - u.x, dz = tgt.z - u.z, d = hyp(dx, dz) - tgt.r;
-      if (d <= D.range && this.sight(u, tgt)) {
+      if (d <= D.range + al && this.sight(u, tgt)) {
         u.aim = turn(u.aim, face(dx, dz), 8 * dt); if (u.t !== 'tanque') u.yaw = u.aim;
         if (u.cd <= 0 && Math.abs(turn(u.aim, face(dx, dz), 9) - u.aim) < .25) this.shoot(u, tgt);
       } else { this.go(u, tgt.x, tgt.z, tgt.r, dt); u.aim = turn(u.aim, u.yaw, 5 * dt); }
@@ -441,7 +482,7 @@ class Sim {
         if (hyp(c.x - u.x, c.z - u.z) < c.r + u.r + 1) { (u.cg ? this.gas : this.ore)[u.team] += u.carry; u.carry = 0; } else this.go(u, c.x, c.z, c.r, dt);
       } else {
         let n = this.nodes[o.n]; if (!n || n.ore <= 0) { n = this.nodeFor(u.x, u.z, n ? n.g : 0); if (!n) { u.order = { k: 'idle' }; return; } o.n = n.i; }
-        if (hyp(n.x - u.x, n.z - u.z) < n.r + u.r + 1) { u.yaw = face(n.x - u.x, n.z - u.z); o.m = (o.m || 0) + dt; if (o.m > 1.8) { o.m = 0; u.carry = Math.min(n.g ? 6 : 8, n.ore); u.cg = n.g; n.ore -= u.carry; if (n.ore <= 0) this.regrid(); } } else this.go(u, n.x, n.z, n.r, dt);
+        if (hyp(n.x - u.x, n.z - u.z) < n.r + u.r + 1) { u.yaw = face(n.x - u.x, n.z - u.z); o.m = (o.m || 0) + dt * this.ef(u, 'col'); if (o.m > 1.8) { o.m = 0; u.carry = Math.min(n.g ? 6 : 8, n.ore); u.cg = n.g; n.ore -= u.carry; if (n.ore <= 0) this.regrid(); } } else this.go(u, n.x, n.z, n.r, dt);
       }
     } else if (o.k === 'build') {
       const B = this.tab(u.team)[o.t];
@@ -482,7 +523,7 @@ class Sim {
       if (nv >= .6 && M.noLeito(u.x, u.z, larg - 1.5, nv >= RIO_COBRE) /* na beirada é raso */) this.ambiente(u, (45 + u.D.hp * .3) * dt, M.rioLava ? 2 : 1); // mata antes que dê para atravessar
     }
     if (nv >= .6) this.cx = this.cx.filter(c => !M.noLeito(c.x, c.z, larg - 1.5, nv >= RIO_COBRE)); // a enxurrada leva as caixas
-    for (const e of this.ents.values()) if (!e.dead) { const calmo2 = this.time - (e.hit || -9); if (e.D.esc && calmo2 > 4 && e.esc < e.D.esc && !(e.built < 1)) e.esc = Math.min(e.D.esc, e.esc + e.D.esc * .16 * dt); if (e.D.regen && calmo2 > 5 && e.hp < e.D.hp && !(e.built < 1)) e.hp = Math.min(e.D.hp, e.hp + e.D.hp * e.D.regen * dt); }
+    for (const e of this.ents.values()) if (!e.dead) { const calmo2 = this.time - (e.hit || -9); if (e.D.esc && calmo2 > 4 && e.esc < e.D.esc && !(e.built < 1)) e.esc = Math.min(e.D.esc, e.esc + e.D.esc * .16 * dt); { const r = this.ef(e, 'r', 0); if (r && e.hp < e.D.hp) e.hp = Math.min(e.D.hp, e.hp + e.D.hp * r * dt); } if (e.D.regen && calmo2 > 5 && e.hp < e.D.hp && !(e.built < 1)) e.hp = Math.min(e.D.hp, e.hp + e.D.hp * e.D.regen * dt); }
     this.misseis = this.misseis.filter(m => { if (this.time < m.t) return true; this.explode(m); return false; });
     this.rads = this.rads.filter(q => { for (const e of this.ents.values()) if (!e.D.b && !e.dead && hyp(e.x - q.x, e.z - q.z) < BOMBA.radRaio) this.ambiente(e, BOMBA.radDano * dt, 3); return this.time < q.fim; });
     this.supplies();
@@ -500,7 +541,8 @@ class Sim {
     for (const u of this.ents.values()) {
       const s = u.team === team || sees(u.x, u.z, u.r); if (s) { vis.add(u.id); if (u.D.b) this.seen[team].add(u.id); } else if (!(u.D.b && this.seen[team].has(u.id))) continue;
       const row = [u.id, TYPES.indexOf(u.t), u.team, R(u.x), R(u.y), R(u.z), R(u.yaw), R(u.aim), Math.ceil(u.hp), u.D.b ? R(u.built) : u.carry ? 1 + (u.cg || 0) : 0, u.moving || (u.drive && (u.drive.f || u.drive.s)) ? 1 : 0, R(u.pitch)];
-      if (u.team === team) row.push(u.D.b ? [u.q, R(u.prog), u.built < 1 && this.emObra(u) ? 1 : 0, u.bomba || 0] : u.order.k, u.drive ? 1 : 0); if (u.D.esc) { while (row.length < 14) row.push(0); row.push(Math.ceil(u.esc)); } e.push(row);
+      if (u.team === team) row.push(u.D.b ? [u.q, R(u.prog), u.built < 1 && this.emObra(u) ? 1 : 0, u.bomba || 0] : u.order.k, u.drive ? 1 : 0); if (u.D.esc) { while (row.length < 14) row.push(0); row.push(Math.ceil(u.esc)); }
+      const pw = u.pf > this.time ? -Math.ceil(u.pf - this.time) : u.team === team && u.pc > this.time ? Math.ceil(u.pc - this.time) : 0; if (pw) { while (row.length < 15) row.push(0); row.push(pw); } e.push(row); // poder: negativo ligado, positivo recarregando (só o dono vê)
     }
     const [s, c] = this.supply(team), me = this.drive[team];
     return { t: R(this.time), ore: this.ore[team], gas: this.gas[team], up: this.up[team], s, c, e, n: this.nodes.map(n => n.ore), me: me ? me.id : 0, cd: me ? R(me.cd) : 0, raca: this.raca, w: me && me.D.armas ? [me.arma, me.mun[me.arma], R(me.rl), me.res[me.arma] === Infinity ? -1 : me.res[me.arma]] : 0, cx: this.cx.filter(c => sees(c.x, c.z)).map(c => [c.id, c.k, R(c.x), R(c.z)]),m: this.missao ? this.missao.estado(this) : undefined, over: this.over, st: this.over ? this.stats : undefined, ev: this.ev.filter(v => v[0] === 'n' || v[0] === 'N' || (v[0] === 'a' && v[2] === team) || vis.has(v[1]) || (v[0] === 'd' ? v[6] === team || sees(v[3], v[5]) : sees(v[6], v[8]))).map(v => v.map(x => typeof x === 'number' ? R(x) : x)) };
@@ -532,6 +574,7 @@ class Bot {
       let best = null, bv = 320; for (const e of S.own(1 - T, e => e.D.b || e.D.army)) { if (!S.ve(T, e.x, e.z)) continue; let v = 0; for (const o of S.ents.values()) if (hyp(o.x - e.x, o.z - e.z) < 13) v += (o.team === T ? -2 : 1) * o.D.cost; if (v > bv) { bv = v; best = e; } } if (best) S.cmd(T, { k: 'bomba', id: b.id, x: best.x, z: best.z });
     }
     const army = S.own(T, e => e.D.army && !e.drive), idle = army.filter(u => u.order.k === 'idle').map(u => u.id);
+    { const luta = army.filter(u => { if (u.pc > S.time || Math.random() > [.12, .5, 1][this.hard]) return false; if (u.D.cura) return S.own(T, e => VIVOS.includes(e.t) && e.hp < e.D.hp * .75 && hyp(e.x - u.x, e.z - u.z) < 8).length > 1; const a = S.ents.get(u.order.k === 'attack' ? u.order.id : u.tg); return a && !a.dead && hyp(a.x - u.x, a.z - u.z) - a.r < (u.D.melee ? 12 : u.D.range + 3); }).map(u => u.id); if (luta.length) S.cmd(T, { k: 'poder', ids: luta }); }
     const inv = S.own(1 - T, e => hyp(e.x - bx, e.z - bz) < 32)[0], goal = S.own(1 - T, e => e.t === 'central')[0];
     if (inv && idle.length) S.cmd(T, { k: 'amove', ids: idle, x: inv.x, z: inv.z });
     else if (this.wave <= 0 && army.length >= this.n && goal) { S.cmd(T, { k: 'amove', ids: army.map(u => u.id), x: goal.x, z: goal.z }); this.wave = [120, 75, 45][this.hard]; this.n = Math.min(this.n + 3, 24); }
@@ -561,7 +604,7 @@ const MISSOES = [
     { fala: ['duarte', 'Sua nave caiu, mas você não. Levante e vá até o sinalizador.'], txt: 'Ande com {andar} até o sinalizador. {correr} corre, {subir} pula, {lanterna} liga a lanterna.', m: [-56, 4], ok: (S, M) => !longe(M.h, M.p.m) },
     { txt: 'Acerte os três alvos. Botão direito mira com precisão.', on: (S, M) => M.cria('alvo', [[-44, 2], [-42, 9], [-46, -3]]), limpa: 1 },
     { txt: 'Troque de arma com 1 a 4 e recarregue com {recarregar}.', on: (S, M) => { M.h.trocas = M.h.recargas = 0; if (M.h.mun[0] > 30) M.h.mun[0] = 30; }, ok: (S, M) => M.h && M.h.trocas > 0 && M.h.recargas > 0 },
-    { fala: ['duarte', 'Movimento no radar. São muitos, e estão com pressa.'], txt: 'Enxame chegando. A escopeta resolve de perto.', on: (S, M) => M.cria('cria', M.roda(-22, 4, 5, 7)), limpa: 1 },
+    { fala: ['duarte', 'Movimento no radar. São muitos, e estão com pressa.'], txt: 'Enxame chegando. A escopeta resolve de perto, e {poder} liga a Adrenalina.', on: (S, M) => M.cria('cria', M.roda(-22, 4, 5, 7)), limpa: 1 },
     { txt: 'Siga até o posto avançado. Caixa amarela repõe munição, verde recupera vida.', m: [-18, 2], ok: (S, M) => !longe(M.h, M.p.m) },
     { txt: 'Atiradores à frente. Tiro na cabeça dobra o dano. Na luneta da Agulha (3), {noturna} liga a visão noturna.', on: (S, M) => { M.ajuda('soldado', [[-22, 5], [-22, 0]]); M.cria('soldado', [[8, -8], [12, -3], [4, -14]]); }, limpa: 1 },
     { fala: ['jonas', 'Aqui é o Jonas, médico do posto. Segura a porta que eu seguro o resto.'], txt: 'Defenda o posto. Aperte {tropa} para mandar a tropa atacar onde você mira.', m: [-18, 2], on: (S, M) => M.ondas([['cria', 9], ['cria', 12], ['soldado', 4], ['cria', 14]], [[18, -20], [-4, -34], [2, 30]], 13), limpa: 1 },
@@ -715,7 +758,7 @@ function retoma(d) {
     return S;
   } catch (e) { return null; }
 }
-const api = { salva, retoma, RACAS, TAB, BOMBA, Sim, Bot, Missao, MISSOES, ELENCO, ESCUDO, ARMAS, CAIXA, DEF, VIVOS, trata, TYPES, MAPAS, HALF, driveStep, clamp, fwd,
+const api = { salva, retoma, PODER, TOQUE, RACAS, TAB, BOMBA, Sim, Bot, Missao, MISSOES, ELENCO, ESCUDO, ARMAS, CAIXA, DEF, VIVOS, trata, TYPES, MAPAS, HALF, driveStep, clamp, fwd,
   RIO_CALMO, RIO_CHEIO, RIO_CICLO, RIO_FECHA, RIO_COBRE, rioNivel, rioPerigo, rioLargura };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FV = api;
 })(globalThis);

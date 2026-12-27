@@ -1,7 +1,7 @@
 """Gera as falas das unidades: public/a/voz/<facção>_<personagem>.mp3 e o índice public/vozes.js.
 
 Só é preciso rodar de novo ao mudar textos ou timbres. Requer ffmpeg no PATH e `pip install piper-tts`.
-Baixe os modelos faber, cadu e jeff (pt_BR, medium, dados CC0) de https://huggingface.co/rhasspy/piper-voices
+Baixe os modelos faber e cadu (pt_BR, medium, dados CC0) de https://huggingface.co/rhasspy/piper-voices
 e salve como faber.onnx, faber.onnx.json etc. numa pasta. Uso:
 
     python ferramentas/vozes.py PASTA_DOS_MODELOS [chave ...]      (ex.: 0soldado 1tanque; i1soldado é o Lasca como inimigo;
@@ -30,28 +30,28 @@ ROBO = 'bass=g=4:f=150,flanger=delay=3:depth=1:regen=30:speed=0.2:width=45,tremo
 # voz base, tom (1 = original; muda também o timbre), duração (maior = mais lento), efeito, falas
 # p: ficou pronto, t: entrou na fila, s: selecionado, o: ordem, a: ataque, c: construir ou socorrer, x: clicado demais
 FALAS = {
-  '0coletor': ('cadu', 0.92, .95, RADIO, {
+  '0coletor': ('cadu', 0.96, 1, RADIO, {
     'p': ['Coletor na área. Cadê o serviço?'], 't': ['Já vou, já vou!'],
     's': ['Pois não, chefe?', 'Broca ligada.', 'O que vai ser agora?'],
     'o': ['Tô indo!', 'Pode deixar.', 'É pra já.'], 'a': ['Com a broca? Tá bom...', 'Sobrou pra mim!'],
     'c': ['Mãos à obra.', 'Vou levantar isso aí.'],
     'x': ['Eu recebo por hora, viu?', 'Se me cutucar de novo, eu entro de greve.']}),
-  '0soldado': ('faber', 0.86, .85, RADIO, {
+  '0soldado': ('cadu', 0.9, 0.95, RADIO, {
     'p': ['Soldado pronto pro combate!'], 't': ['Equipando a tropa.'],
     's': ['Na escuta.', 'Às ordens, comandante.', 'Fuzil carregado.'],
     'o': ['Entendido.', 'Em movimento.', 'Deixa comigo.'], 'a': ['Abrindo fogo!', 'Avançar, avançar!'],
     'x': ['Comandante, o inimigo fica pro outro lado.', 'Eu me alistei pra ver o mundo. Só vi poeira.']}),
-  '0tanque': ('faber', 0.77, 1.1, CASCO, {
+  '0tanque': ('cadu', 0.88, 1.08, CASCO, {
     'p': ['Tanque em operação. Saiam da frente.'], 't': ['Aquecendo os motores.'],
     's': ['Canhão a postos.', 'Blindagem firme.', 'Diga o alvo.'],
     'o': ['Esteiras rodando.', 'A caminho, sem pressa.', 'Avançando.'], 'a': ['Carregar! Fogo!', 'Vou abrir um buraco neles.'],
     'x': ['Aqui dentro faz cinquenta graus. Seja breve.', 'Não tem buzina. Eu já procurei.']}),
-  '0moto': ('cadu', 0.92, .74, CABINE, {
+  '0moto': ('cadu', 0.97, 0.88, CABINE, {
     'p': ['Moto na pista! Bora!'], 't': ['Enchendo o tanque!'],
     's': ['Acelera?', 'Motor quente!', 'Fala rápido!'],
     'o': ['Fui!', 'Já tô lá!', 'Segura essa poeira!'], 'a': ['Vou passar por cima!', 'Pega eles na curva!'],
     'x': ['Parado eu enferrujo, chefe!', 'Capacete eu tenho. Juízo, não.']}),
-  '0caca': ('jeff', 0.88, .88, CABINE, {
+  '0caca': ('cadu', 0.93, 0.95, CABINE, {
     'p': ['Caça no ar. Céu limpo.'], 't': ['Preparando a decolagem.'],
     's': ['Aqui é o Caça, prossiga.', 'Altitude estável.', 'Asas prontas.'],
     'o': ['Rota confirmada.', 'Copiado, mudando o curso.', 'Voando pra lá.'], 'a': ['Alvo travado!', 'Mergulhando pro ataque!'],
@@ -92,7 +92,7 @@ FALAS = {
     's': ['Fome!', 'Dentes de pedra.', 'Nós ouvimos.'],
     'o': ['Corre, corre!', 'Todas juntas!', 'Nós vamos.'], 'a': ['Rasgar!', 'Morder a carne!'],
     'x': ['A mão... parece gostosa.', 'Nós mordemos o dono também.']}),
-  '0medico': ('jeff', 0.9, .98, RADIO, {
+  '0medico': ('cadu', 0.95, 1.02, RADIO, {
     'p': ['Médico na linha. Quem está ferido?'], 't': ['Separando as bandagens.'],
     's': ['Onde dói?', 'Kit pronto.', 'Diga quem precisa de mim.'],
     'o': ['Já estou indo.', 'Aguenta firme!', 'A caminho.'], 'a': ['Eu curo, não atiro!', 'Fico logo atrás de vocês!'],
@@ -104,22 +104,22 @@ FALAS = {
     'o': ['Eu escorro até lá.', 'A luz vai.', 'Assim será.'], 'a': ['Minha luz não fere.', 'Sigo os que lutam.'],
     'c': ['Volte a ser inteiro.', 'A pedra se fecha.'],
     'x': ['Até o âmbar perde a paciência.', 'Você não está rachado. Ainda.']}),
-  '0atirador': ('faber', 0.84, 1.08, RADIO, {
+  '0atirador': ('cadu', 0.87, 1.08, RADIO, {
     'p': ['Atirador em posição.'], 't': ['Regulando a luneta.'],
     's': ['Vento fraco.', 'Um tiro basta.', 'No aguardo.'], 'o': ['Mudando de posição.', 'Sem barulho.', 'Já fui.'],
     'a': ['Respira... e atira.', 'Alvo na mira.'],
     'x': ['Você está na frente da minha luneta.', 'Shhh. Estou contando o vento.']}),
-  '0incendiario': ('cadu', 0.84, 0.85, CABINE, {
+  '0incendiario': ('cadu', 0.88, 0.93, CABINE, {
     'p': ['Quem pediu churrasco?'], 't': ['Enchendo os tanques.'],
     's': ['Tá quente aqui?', 'Chama piloto acesa!', 'Fala, que eu queimo!'], 'o': ['Abram caminho!', 'Tô chegando!', 'Bora esquentar!'],
     'a': ['Queima! Queima!', 'Ao ponto ou bem passado?'],
     'x': ['Não fume perto de mim.', 'Perdi as sobrancelhas de novo.']}),
-  '0guardiao': ('faber', 0.76, 0.95, CASCO, {
+  '0guardiao': ('cadu', 0.87, 1.08, CASCO, {
     'p': ['Guardião na porta.'], 't': ['Polindo o escudo.'],
     's': ['Fica atrás de mim.', 'Escudo firme.', 'Quem vai entrar?'], 'o': ['Um passo de cada vez.', 'Abrindo caminho.', 'Vou na frente.'],
     'a': ['Bate que eu aguento!', 'Vem de frente, vem!'],
     'x': ['Só entra com o nome na lista.', 'O escudo pesa trinta quilos. Você também está pesando.']}),
-  '0granadeiro': ('jeff', 0.84, 0.88, RADIO, {
+  '0granadeiro': ('cadu', 0.92, 0.97, RADIO, {
     'p': ['Granadeiro pronto. Tampem os ouvidos.'], 't': ['Contando as granadas.'],
     's': ['Onde eu faço o buraco?', 'Seis no tubo.', 'Pino no lugar. Por enquanto.'], 'o': ['Mudando de ângulo.', 'Vou com cuidado. Quase.', 'Certo!'],
     'a': ['Vai pelo alto!', 'Fogo no buraco!'],
@@ -311,7 +311,7 @@ INIMIGO = {
 }
 # O comandante adversário fala no começo (v), ao lançar a bomba (n), com a sede em perigo (b), quando vence (w) e quando perde (l)
 CHEFES = {
-  '0': ('faber', .8, 1.02, RADIO, 'Bomba a caminho. Eu avisei.', 'Estão batendo na nossa porta! Todos para a Central!', 'Acabou. Recolham os seus feridos.', 'Boa luta, comandante. Hoje foi sua.'),
+  '0': ('cadu', .84, 1.06, RADIO, 'Bomba a caminho. Eu avisei.', 'Estão batendo na nossa porta! Todos para a Central!', 'Acabou. Recolham os seus feridos.', 'Boa luta, comandante. Hoje foi sua.'),
   '1': ('cadu', .7, 1.12, PEDRA, 'Olhe para o céu. É a montanha que cai.', 'Você ousa rachar a Cratera?', 'Tudo volta a ser pedra.', 'A pedra... também cansa.'),
   '2': ('cadu', .82, 1.1, FUNGO, 'O grande esporo caiu do galho. Abra a boca.', 'Você machucou a raiz! Todos! Todos! Todos!', 'Que jardim lindo você vai dar.', 'Você cortou o caule. A raiz continua aí embaixo.'),
   '3': ('faber', .92, 1.15, LUZ, 'Vai nascer uma estrela. Bem em cima de você.', 'O Trono treme. Que atrevimento.', 'Enfim, silêncio.', 'Então a noite também sabe vencer.'),
@@ -380,15 +380,16 @@ NOMES = {'0': 'colonia coletor soldado tanque moto caca galgo medico atirador in
 
 
 # Elenco das missões: as falas são lidas de public/sim.js (ELENCO e MISSOES), para o texto existir num lugar só.
-ELENCO = {'duarte': ('faber', .81, 1.0, '0', RADIO), 'bento': ('faber', .75, .98, '0', CASCO), 'jonas': ('jeff', .88, .98, '0', RADIO), 'rafa': ('cadu', .93, .8, '0', CABINE),
+ELENCO = {'duarte': ('cadu', .86, 1.04, '0', RADIO), 'bento': ('cadu', .81, 1.02, '0', CASCO), 'jonas': ('faber', .87, 1.02, '0', RADIO), 'rafa': ('cadu', .96, .92, '0', CABINE),
           'lia': ('cadu', 1.26, 1.04, '0', RADIO_F), 'dora': ('faber', 1.3, .92, '0', RADIO_F), 'taina': ('cadu', 1.32, .9, '0', CABINE_F),
           'brasa': ('cadu', .66, 1.12, '1', None), 'raiz': ('faber', .8, 1.12, '2', None), 'aurora': ('faber', 1.0, 1.12, '3', None)}
 
 
+# O cadu aguenta descer até 80 Hz e continuar claro; o faber embola abaixo de 110, e o jonas fica só com o tom.
 # Altura da voz dos homens da Colônia, em Hz. O tom lá de cima muda o tamanho da garganta; este só desce a nota, sem arrastar a fala.
-NATURAL = {'faber': 136, 'cadu': 133, 'jeff': 144}
-GRAVE = {'0coletor': 108, '0soldado': 97, '0tanque': 82, '0moto': 108, '0caca': 101, '0cria': 88, '0medico': 104, '0atirador': 90, '0incendiario': 93, '0guardiao': 80, '0granadeiro': 95, '0bruto': 72, '0chefe': 86,
-         'hduarte': 88, 'hbento': 81, 'hjonas': 100, 'hrafa': 110}
+NATURAL = {'faber': 136, 'cadu': 122}
+GRAVE = {'0coletor': 104, '0soldado': 94, '0tanque': 86, '0moto': 107, '0caca': 99, '0cria': 81, '0medico': 102, '0atirador': 89, '0incendiario': 92, '0guardiao': 85, '0granadeiro': 97, '0bruto': 78, '0chefe': 86,
+         'hduarte': 88, 'hbento': 81, 'hrafa': 105}
 
 
 def falas_do_elenco():
@@ -418,7 +419,7 @@ def personagem(args):
     base, tom, dur, efeito, falas = FALAS[chave]
     voz = PiperVoice.load(os.path.join(modelos, base + '.onnx'))
     # A mudança de tom por reamostragem altera a velocidade; a duração pedida ao modelo compensa.
-    cfg = SynthesisConfig(length_scale=dur * tom, noise_scale=.75, noise_w_scale=.9)
+    cfg = SynthesisConfig(length_scale=dur * tom, noise_scale=.62, noise_w_scale=.75)
     pcm, idx, t = bytearray(), {}, 0.
     with tempfile.TemporaryDirectory() as tmp:
         for cat, textos in falas.items():
@@ -427,7 +428,7 @@ def personagem(args):
                     r = cr.semente(chave + cat + texto)
                     x = np.concatenate([np.frombuffer(c.audio_int16_bytes, '<i2') for c in voz.synthesize(texto, SynthesisConfig(length_scale=dur * 1.12, noise_scale=.7, noise_w_scale=.85))]) / 32768
                     x = np.interp(np.arange(int(len(x) * TAXA / voz.config.sample_rate)) * voz.config.sample_rate / TAXA, np.arange(len(x)), x)
-                    x = {'1': cr.basalto, '2': cr.micelio, '3': cr.aureola}[raca](np.pad(x, 1500), tom, r, altura, **({} if raca == '1' or chave[0] == 'h' or chave.endswith('cria') else {'garganta': .85}))
+                    x = {'1': cr.basalto, '2': cr.micelio, '3': cr.aureola}[raca](np.pad(x, 1500), tom, r, altura, **({} if raca != '3' or chave[0] == 'h' or chave.endswith('cria') else {'garganta': .85}))
                     pcm, t = junta(pcm, idx, cat, texto, t, x)
                     continue
                 wav = os.path.join(tmp, 'f.wav')
