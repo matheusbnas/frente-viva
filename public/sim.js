@@ -36,13 +36,16 @@ const ESCUDO = .45; // fração do dano que passa pelo escudo do Guardião, num 
 const BOMBA = { queda: 9, raio: 17, dano: 620, borda: 90, rad: 12, radRaio: 11, radDano: 7 };
 // Facções. Cada uma tem a própria tabela de unidades, derivada da tabela de cima.
 // regen: vida por segundo (fração) fora de combate; esc: escudo (fração da vida) que volta sozinho.
+// Terreno de cada criatura, em bits. FOGO: a lava não queima (Basalto e os incendiários de todas as facções).
+// AGUA: passa por lagos e não perde velocidade no rio (o Micélio nada, a Auréola flutua). CHEIA: a enxurrada não afoga (só o Micélio).
+const FOGO = 1, AGUA = 2, CHEIA = 4;
 const RACAS = [
   { nome: 'Colônia', txt: 'Humanos. Equilibrada: armas, máquinas e conserto.' },
-  { nome: 'Basalto', txt: 'Pedra viva. Aguenta a lava.' },
-  { nome: 'Micélio', txt: 'Enxame de fungos. Barato, rápido e frágil; se regenera.', hp: .78, custo: .9, tempo: .85, spd: 1.04, regen: .02, cria: 3 },
-  { nome: 'Auréola', txt: 'Porcelana e luz. Poucos e caros, com escudo que volta.', hp: .8, custo: 1.2, tempo: 1.1, dano: 1.1, esc: .45 }
+  { nome: 'Basalto', txt: 'Pedra viva. Anda na lava e se cura nela.', meio: 1 },
+  { nome: 'Micélio', txt: 'Enxame de fungos. Barato, rápido e frágil; se regenera e nada em rio e lago.', meio: 6, hp: .78, custo: .9, tempo: .85, spd: 1.04, regen: .02, cria: 3 },
+  { nome: 'Auréola', txt: 'Porcelana e luz. Poucos e caros, com escudo que volta. Flutua sobre a água.', meio: 2, hp: .8, custo: 1.2, tempo: 1.1, dano: 1.1, esc: .45 }
 ];
-const TAB = RACAS.map(k => Object.fromEntries(Object.entries(DEF).map(([t, D]) => { const n = { ...D }; if (k.hp && t !== 'alvo') { n.hp = Math.round(D.hp * k.hp / 5) * 5; n.cost = Math.round(D.cost * k.custo / 5) * 5; if (D.gas) n.gas = Math.round(D.gas * k.custo / 5) * 5; n.time = D.time * k.tempo; if (D.dmg && k.dano) n.dmg = D.dmg * k.dano; if (k.spd && D.spd) n.spd = D.spd * k.spd; if (k.regen) n.regen = k.regen; if (k.esc) n.esc = Math.round(n.hp * k.esc); if (t === 'cria' && k.cria) { n.n = k.cria; n.cost = 70; } } return [t, n]; })));
+const TAB = RACAS.map(k => Object.fromEntries(Object.entries(DEF).map(([t, D]) => { const n = { ...D }; if (!D.b && !D.air) n.meio = (k.meio || 0) | (t === 'incendiario' ? FOGO : 0); if (k.hp && t !== 'alvo') { n.hp = Math.round(D.hp * k.hp / 5) * 5; n.cost = Math.round(D.cost * k.custo / 5) * 5; if (D.gas) n.gas = Math.round(D.gas * k.custo / 5) * 5; n.time = D.time * k.tempo; if (D.dmg && k.dano) n.dmg = D.dmg * k.dano; if (k.spd && D.spd) n.spd = D.spd * k.spd; if (k.regen) n.regen = k.regen; if (k.esc) n.esc = Math.round(n.hp * k.esc); if (t === 'cria' && k.cria) { n.n = k.cria; n.cost = 70; } } return [t, n]; })));
 // ───────── Poderes: um por tipo de tropa, ligado pelo jogador (comando 'poder') ─────────
 // dur: segundos ligado, rec: recarga contada do início. Enquanto dura: v velocidade, f dano, c cadência, al alcance a mais (m), s raio da explosão,
 // d dano sofrido, col colheita e conserto, n quantos tiros gastam o poder. Na hora: cura (fração da vida) e tremor (dano), dentro de raio.
@@ -69,7 +72,7 @@ const PODNOME = {
   guardiao: ['Posição firme', 'Pele de granito', 'Casca grossa', 'Égide total'], granadeiro: ['Chuva de granadas', 'Erupção', 'Trufas em série', 'Estrela partida']
 };
 // O toque de cada facção vale para todos os poderes dela. r: vida recuperada por segundo (fração); e: escudo devolvido ao ligar (fração)
-const TOQUE = [{ txt: 'Poderes da Colônia duram 25% mais.' }, { txt: 'Com o poder ligado, o Basalto sofre 20% menos dano.', d: .8 }, { txt: 'Com o poder ligado, o Micélio recupera vida.', r: .04 }, { txt: 'Ao ligar, a Auréola recupera 30% do escudo.', e: .3 }];
+const TOQUE = [{ txt: 'Dura 25% mais.' }, { txt: 'Sofre 20% menos dano.', d: .8 }, { txt: 'Recupera vida.', r: .04 }, { txt: 'Devolve 30% do escudo.', e: .3 }];
 const PODER = TOQUE.map((q, k) => Object.fromEntries(Object.entries(PODER0).map(([t, P]) => [t, { ...P, nome: PODNOME[t][k], dur: k ? P.dur : P.dur * 1.25, d: (P.d || 1) * (q.d || 1), r: q.r, e: q.e }])));
 // Socorro: o Médico cura quem é de carne (ou de pedra viva) e o Coletor conserta máquinas e prédios.
 // O conserto completo leva o tempo de fabricação da peça e custa 25% do minério dela; a cura é de graça.
@@ -99,7 +102,7 @@ const hyp = Math.hypot;
 // Onde há rio, ele corta o mapa na diagonal, entre as bases, com curvas simétricas. Quase sempre é raso e só atrasa quem atravessa.
 // A cada 200 s ele enche: 15 s de alarme, a água sobe, cobre a várzea e passa por cima das pontes. Quem estiver no chão morre; o caça passa.
 // As pontes ainda servem nos primeiros 10 s do alarme (RIO_FECHA). Depois as tropas esperam na margem até baixar.
-// No vulcão o rio é de lava: não dá para atravessar fora das pontes, e a cheia é uma erupção, que nem o Basalto aguenta.
+// No vulcão o rio é de lava: só quem é do fogo atravessa fora das pontes, e a cheia é uma erupção. Ver FOGO, AGUA e CHEIA.
 const q2 = Math.SQRT1_2, RIO_PASSO = 4, RIO_S0 = -200, RIO_CALMO = 4, RIO_CHEIO = 19, RIO_CICLO = 200, RIO_FECHA = 160, RIO_COBRE = .8; // RIO_COBRE: nível em que a água passa por cima da ponte
 // Nível de 0 (raso) a 1 (cheia). Nas missões o rio fica calmo.
 const rioNivel = (t, calmo) => { if (calmo) return 0; const p = t % RIO_CICLO; return p < 150 ? 0 : p < 165 ? (p - 150) / 15 * .35 : p < 172 ? .35 + (p - 165) / 7 * .65 : p < 190 ? 1 : (RIO_CICLO - p) / 10; };
@@ -114,13 +117,13 @@ const marca = (g, x, z, r) => {
 };
 // ───────── Mapas ─────────
 // Escreva só o lado da base 0 (canto esquerdo de baixo): o outro lado é espelhado. Cada item é [x, z, raio].
-// Lagos bloqueiam quem anda no chão. Lava queima; o Basalto aguenta mais. rio: amp e onda desenham as curvas, pontes são posições ao longo dele.
+// Lagos bloqueiam quem anda no chão. Lava queima. rio: amp e onda desenham as curvas, pontes são posições ao longo dele.
 const MAPAS = [
   { id: 'vale', nome: 'Vale do Rio', txt: 'Deserto com um rio que enche e cobre as duas pontes.', base: [-95, 95], rio: { amp: 14, onda: 28, pontes: [70, -70] },
     rochas: [[-49.5, 26.4, 4], [-26.4, 62.7, 4.5], [-72.6, -23.1, 5], [-13.2, 105.6, 4], [-108.9, 36.3, 5], [-39.6, 95.7, 2.5], [-62.7, 56.1, 2], [-122, 72, 6], [-62, 126, 5], [-84, 48, 4], [-20, 122, 5], [-128, -70, 6], [-45, 80, 3],
       [-100, -12, 5], [-49, -81, 4], [-60, -92, 5], [-70, 12, 3.5], [-5, 40, 3], [-110, 122, 4], [-36, -116, 4], [-92, -54, 3], [-20, 30, 2.5]],
     minerio: [[-115, -50], [-118, -46], [-118, -55], [-114, -58], [-58, 112], [-54, 115], [-62, 116], [-55, 108]], gas: [[-108, -44], [-66, 108]], lagos: [[-118, 5, 10], [20, 100, 12]], lava: [[88, -5, 8], [30, -82, 6]] },
-  { id: 'caldeira', nome: 'Caldeira', txt: 'Vulcão ativo. O rio é de lava, só se passa pelas três pontes, e a erupção cobre todas.', base: [-94, 90], rio: { amp: 20, onda: 40, pontes: [92, 0, -92], lava: 1 },
+  { id: 'caldeira', nome: 'Caldeira', txt: 'Vulcão ativo. O rio é de lava: só o fogo passa fora das três pontes, e a erupção cobre todas.', base: [-94, 90], rio: { amp: 20, onda: 40, pontes: [92, 0, -92], lava: 1 },
     rochas: [[-58, 58, 5.5], [-66, 40, 4], [-40, 74, 4], [-122, 60, 6], [-118, 28, 5], [-92, 20, 6], [-86, 10, 4], [-70, -10, 4.5], [-104, -30, 5], [-126, -10, 5], [-48, 20, 3.5], [-20, 52, 3.5], [-30, 100, 5], [-22, 92, 4], [-52, 126, 6], [-12, 122, 5], [-126, 124, 5], [-125, -62, 6], [-6, 78, 3], [-78, -34, 3], [-36, 44, 2.5]],
     minerio: [[-116, -40], [-120, -44], [-114, -48], [-119, -51], [-44, 112], [-39, 116], [-47, 118], [-40, 110]], gas: [[-108, -44], [-52, 113]], lagos: [], lava: [[-90, -10, 7], [-34, 60, 6.5], [-116, 4, 6], [-8, 104, 6]] },
   { id: 'geleira', nome: 'Geleira', txt: 'Campo de gelo aberto, sem rio. Os lagos gelados cortam o centro em corredores.', base: [-98, 66],
@@ -150,9 +153,11 @@ for (const M of MAPAS) {
   M.naPonte = (x, z) => !!M.ponteEm(x, z);
   M.noLeito = (x, z, d, coberta) => Math.abs(z - x) * q2 < M.faixa && M.rioPerto(x, z)[0] < d && (coberta || !M.naPonte(x, z));
   M.naAgua = (x, z) => !M.rioLava && M.noLeito(x, z, RIO_CALMO);
-  M.FIXO = new Uint8Array(G * G); for (const o of M.ROCKS.concat(M.LAGOS, M.LAVA)) marca(M.FIXO, o[0], o[1], o[2] + 1.1);
-  const leito = (g, d, coberta) => { for (let i = 0; i < G * G; i++) if (M.noLeito((i % G + .5) * CELL - HALF, ((i / G | 0) + .5) * CELL - HALF, d, coberta)) g[i] = 1; return g; };
-  if (M.rioLava) leito(M.FIXO, RIO_CALMO + 1.2); M.CHEIA = leito(M.FIXO.slice(), RIO_CHEIO + 1); M.COBERTA = leito(M.FIXO.slice(), RIO_CHEIO + 1, 1);
+    const leito = (g, d, coberta) => { for (let i = 0; i < G * G; i++) if (M.noLeito((i % G + .5) * CELL - HALF, ((i / G | 0) + .5) * CELL - HALF, d, coberta)) g[i] = 1; return g; };
+  // Uma grade para cada combinação de terreno (m) e fase do rio (0 calmo, 1 alarme, 2 coberto), feita na primeira vez que alguém precisa
+  const prontas = {}; M.salvo = m => !!(m & (M.rioLava ? FOGO : CHEIA)); // a cheia deste mapa não mata
+  M.grade = (m, fase) => { if (M.salvo(m)) fase = 0; const k = m * 3 + fase; if (prontas[k]) return prontas[k]; if (fase) return prontas[k] = leito(M.grade(m, 0).slice(), RIO_CHEIO + 1, fase > 1);
+    const g = new Uint8Array(G * G); for (const o of M.ROCKS.concat(m & AGUA ? [] : M.LAGOS, m & FOGO ? [] : M.LAVA)) marca(g, o[0], o[1], o[2] + 1.1); if (M.rioLava && !(m & FOGO)) leito(g, RIO_CALMO + 1.2); return prontas[k] = g; };
 }
 const num = (v, lim = HALF) => Number.isFinite(v) ? clamp(v, -lim, lim) : 0;
 const turn = (a, b, m) => { let d = (b - a) % (2 * Math.PI); if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; return a + clamp(d, -m, m); };
@@ -189,8 +194,8 @@ function driveStep(u, i, dt, solids, M) {
       if (u.y > 0 || u.vy > 0) { u.vy -= 19 * dt; u.y += u.vy * dt; if (u.y <= 0) { u.y = 0; u.vy = 0; } }
     }
   }
-  if (!D.air && M.naAgua(px, pz)) { u.x = px + (u.x - px) * .6; u.z = pz + (u.z - pz) * .6; } // água pela canela atrasa
-  const ox = u.x, oz = u.z; collide(u, D.r, D.air ? solids.filter(s => !s[3] && u.y < s[2] * 1.3 + .6) : solids); // o caça passa por cima do que for mais baixo e dos lagos
+  if (!D.air && !(D.meio & AGUA) && M.naAgua(px, pz)) { u.x = px + (u.x - px) * .6; u.z = pz + (u.z - pz) * .6; } // água pela canela atrasa
+  const ox = u.x, oz = u.z; collide(u, D.r, D.air ? solids.filter(s => !s[3] && u.y < s[2] * 1.3 + .6) : D.meio & AGUA ? solids.filter(s => !s[3]) : solids); // o caça passa por cima do que for mais baixo e dos lagos
   if (u.t === 'moto' && hyp(u.x - ox, u.z - oz) > .02) u.v *= .7; // batida perde velocidade
 }
 
@@ -221,14 +226,15 @@ class Sim {
     const s = this.solids = this.M.ROCKS.concat(this.M.LAGOS), n0 = s.length;
     for (const e of this.ents.values()) if (e.D.b) s.push([e.x, e.z, e.r]);
     for (const n of this.nodes) if (n.ore > 0) s.push([n.x, n.z, n.r]);
-    this.grid = [this.M.FIXO, this.M.CHEIA, this.M.COBERTA][this.perigo || 0].slice(); this.fields = new Map(); this.seco = this.perigo ? this.M.FIXO.slice() : null;
-    for (let i = n0; i < s.length; i++) for (const g of this.seco ? [this.grid, this.seco] : [this.grid]) marca(g, s[i][0], s[i][1], s[i][2] + 1.1);
+    this.secos = s.filter(o => !o[3]); this.fields = new Map(); this.grades = {}; this.obras = s.slice(n0); this.grid = this.grade(0);
   }
+  // Grade de quem tem o terreno m, com prédios e jazidas; seca = 1 ignora a cheia
+  grade(m = 0, seca = 0) { const k = m * 2 + seca; let g = this.grades[k]; if (!g) { g = this.grades[k] = this.M.grade(m, seca ? 0 : this.perigo || 0).slice(); g.k = k; for (const o of this.obras) marca(g, o[0], o[1], o[2] + 1.1); } return g; }
   cell(x, z) { return clamp((x + HALF) / CELL | 0, 0, G - 1) + clamp((z + HALF) / CELL | 0, 0, G - 1) * G; }
 
   // Campo de fluxo: um único cálculo de rota serve para todo o grupo que vai ao mesmo lugar.
-  field(x, z, r, grid = this.grid) { // grid = this.seco ignora a cheia
-    const key = this.cell(x, z), kf = grid === this.grid ? key : -1 - key; let f = this.fields.get(kf); if (f) return f;
+  field(x, z, r, grid = this.grid) {
+    const key = this.cell(x, z), kf = key + grid.k * G * G; let f = this.fields.get(kf); if (f) return f;
     if (this.fields.size > 160) this.fields.clear();
     f = new Int32Array(G * G).fill(1e9); const B = [[]];
     const R = Math.ceil((r + 3) / CELL), cx = key % G, cz = key / G | 0;
@@ -245,22 +251,22 @@ class Sim {
       } } }
     this.fields.set(kf, f); return f;
   }
-  clear(x0, z0, x1, z1) { const d = hyp(x1 - x0, z1 - z0), n = Math.ceil(d); for (let i = 1; i < n; i++) if (this.grid[this.cell(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n)]) return false; return true; }
+  clear(x0, z0, x1, z1, grid = this.grid) { const d = hyp(x1 - x0, z1 - z0), n = Math.ceil(d); for (let i = 1; i < n; i++) if (grid[this.cell(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n)]) return false; return true; }
   go(u, x, z, r, dt) {
-    const D = u.D; let dx = x - u.x, dz = z - u.z;
-    if (!D.air && !this.clear(u.x, u.z, x, z)) {
-      let f = this.field(x, z, r), c = this.cell(u.x, u.z), tx = null, tz; const ilhado = this.perigo && this.seco && f[c] >= 1e9; if (ilhado) f = this.field(x, z, r, this.seco); // o rio cortou o caminho: vai até a margem
+    const D = u.D; let dx = x - u.x, dz = z - u.z; const g = D.air ? null : this.grade(D.meio);
+    if (g && !this.clear(u.x, u.z, x, z, g)) {
+      let f = this.field(x, z, r, g), c = this.cell(u.x, u.z), tx = null, tz; const ilhado = this.perigo && f[c] >= 1e9; if (ilhado) f = this.field(x, z, r, this.grade(D.meio, 1)); // o rio cortou o caminho: vai até a margem
       for (let s = 0; s < 5; s++) {
-        let best = this.grid[c] ? 1e9 : f[c], bc = -1; const a = c % G, b = c / G | 0;
-        for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const p = a + i, q = b + j; if (p < 0 || q < 0 || p >= G || q >= G) continue; const n = p + q * G; if (!this.grid[n] && f[n] < best) { best = f[n]; bc = n; } }
+        let best = g[c] ? 1e9 : f[c], bc = -1; const a = c % G, b = c / G | 0;
+        for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const p = a + i, q = b + j; if (p < 0 || q < 0 || p >= G || q >= G) continue; const n = p + q * G; if (!g[n] && f[n] < best) { best = f[n]; bc = n; } }
         if (bc < 0) break; const nx = (bc % G + .5) * CELL - HALF, nz = ((bc / G | 0) + .5) * CELL - HALF;
-        if (tx !== null && !this.clear(u.x, u.z, nx, nz)) break; tx = nx; tz = nz; c = bc;
+        if (tx !== null && !this.clear(u.x, u.z, nx, nz, g)) break; tx = nx; tz = nz; c = bc;
       }
       if (tx !== null) { dx = tx - u.x; dz = tz - u.z; } else if (ilhado && f[c] < 1e9) { u.order.wait = 0; return; } // e espera a água baixar
     }
     const d = hyp(dx, dz); if (d < .01) return;
     const y = face(dx, dz); u.yaw = turn(u.yaw, y, (u.t === 'tanque' ? 3 : 9) * dt);
-    const k = Math.min(d, D.spd * (u.vk || 1) * (D.air || !this.M.naAgua(u.x, u.z) ? 1 : .6) * dt * (u.t === 'tanque' && Math.abs(turn(u.yaw, y, 9) - u.yaw) > .8 ? .25 : 1)) / d;
+    const k = Math.min(d, D.spd * (u.vk || 1) * (D.air || D.meio & AGUA || !this.M.naAgua(u.x, u.z) ? 1 : .6) * dt * (u.t === 'tanque' && Math.abs(turn(u.yaw, y, 9) - u.yaw) > .8 ? .25 : 1)) / d;
     u.x += dx * k; u.z += dz * k; u.moving = 1;
   }
   // Efeito k do poder ligado; p é o valor de quem está sem poder
@@ -291,7 +297,7 @@ class Sim {
     const m = by.D.vs || {}; dmg *= (1 + .12 * this.up[by.team].arma) * (1 - .1 * this.up[e.team].couraca) * (e.D.b ? m.predio || 1 : m[e.t] || (e.D.inf && m.soldado) || 1);
     if (e.esc > 0) { const a = Math.min(e.esc, dmg); e.esc -= a; dmg -= a; } e.hp -= dmg; e.hit = this.time;
     if (e.hp <= 0 && !e.dead) { e.dead = 1; this.stats[by.team].k++; this.stats[e.team].l++; }
-    else if (!e.D.b && !e.drive && e.order.k === 'idle' && e.D.army && !e.D.cura) e.order = { k: 'attack', id: by.id, soft: 1 };
+    else if (by.team !== e.team && !e.D.b && !e.drive && e.order.k === 'idle' && e.D.army && !e.D.cura) e.order = { k: 'attack', id: by.id, soft: 1 };
   }
   // Dano do terreno, sem autor: k = 1 afogado, 2 queimado na lava
   ambiente(e, dmg, k) { e.hp -= dmg; e.hit = this.time; if (e.hp <= 0 && !e.dead) { e.dead = 1; e.morte = k; this.stats[e.team].l++; } }
@@ -374,7 +380,7 @@ class Sim {
         const n = us.length, sp = us.some(u => u.t === 'tanque') ? 4 : 2.4;
         us.forEach((u, i) => { // formação em espiral em volta do destino
           const a = i * 2.4, r = n > 1 ? sp * .62 * Math.sqrt(i) : 0; let gx = clamp(x + Math.cos(a) * r, 3 - HALF, HALF - 3), gz = clamp(z + Math.sin(a) * r, 3 - HALF, HALF - 3);
-          if (!u.D.air && this.grid[this.cell(gx, gz)]) { gx = x; gz = z; }
+          if (!u.D.air && this.grade(u.D.meio)[this.cell(gx, gz)]) { gx = x; gz = z; }
           u.order = { k: c.k, x: gx, z: gz };
         }); break;
       }
@@ -438,14 +444,14 @@ class Sim {
     u.cd = Math.max(0, u.cd - dt); u.moving = 0; const D = u.D, o = u.order, al = this.ef(u, 'al', 0); u.vk = this.ef(u, 'v') * (u.lento > this.time && !u.drive ? .5 : 1);
     if (u.drive) { driveStep(u, u.drive, dt, this.solids, this.M); if (u.rl > 0 && (u.rl -= dt) <= 0) { u.rl = 0; const n = Math.min(ARMAS[u.arma].pente - u.mun[u.arma], u.res[u.arma]); u.mun[u.arma] += n; u.res[u.arma] -= n; u.recargas = (u.recargas || 0) + 1; } if (u.drive.fire && u.cd <= 1e-6) this.trigger(u); return; }
     if (D.air) u.y += clamp(9 - u.y, -6 * dt, 6 * dt);
-    else if (this.perigo && Math.abs(u.z - u.x) * q2 < this.M.faixa) { // alarme de cheia: sai do leito e, por fim, das pontes; quem está trocando tiro no leito fica e arrisca
+    else if (this.perigo && !this.M.salvo(D.meio) && Math.abs(u.z - u.x) * q2 < this.M.faixa) { // alarme de cheia: sai do leito e, por fim, das pontes; quem está trocando tiro no leito fica e arrisca
       const [d, px, pz] = this.M.rioPerto(u.x, u.z), p = this.M.ponteEm(u.x, u.z), rival = D.army && this.ents.get(o.k === 'attack' ? o.id : u.tg);
       if (d < RIO_CHEIO + 1.5 && (p ? this.perigo > 1 : !rival || hyp(rival.x - u.x, rival.z - u.z) - rival.r > D.range)) {
         let dx = u.x - px, dz = u.z - pz;
         if (p) { // termina a travessia se der tempo; senão, corre para a ponta mais perto
           const lado = (x, z) => (z - p.z) * p.tx - (x - p.x) * p.tz, m = o.x !== undefined ? o : this.ents.get(o.id), s = (m && this.time % RIO_CICLO < RIO_FECHA + 5 ? lado(m.x, m.z) : lado(u.x, u.z)) < 0 ? -1 : 1; dx = -p.tz * s; dz = p.tx * s;
         } const l = hyp(dx, dz); if (l < .05) { dx = u.team ? q2 : -q2; dz = -dx; } else { dx /= l; dz /= l; }
-        const k = Math.min(p ? 9 : RIO_CHEIO + 2.5 - d, D.spd * 1.15 * dt * (this.M.naAgua(u.x, u.z) ? .6 : 1)); u.x += dx * k; u.z += dz * k; u.yaw = turn(u.yaw, face(dx, dz), 9 * dt); u.aim = turn(u.aim, u.yaw, 5 * dt); u.moving = 1; return;
+        const k = Math.min(p ? 9 : RIO_CHEIO + 2.5 - d, D.spd * 1.15 * dt * (!(D.meio & AGUA) && this.M.naAgua(u.x, u.z) ? .6 : 1)); u.x += dx * k; u.z += dz * k; u.yaw = turn(u.yaw, face(dx, dz), 9 * dt); u.aim = turn(u.aim, u.yaw, 5 * dt); u.moving = 1; return;
       }
     }
     if (o.k === 'trata' || (D.cura && (o.k === 'idle' || o.k === 'amove'))) {
@@ -462,7 +468,7 @@ class Sim {
     }
     let tgt = null;
     if (o.k === 'attack') { tgt = this.ents.get(o.id); if (!tgt) { u.order = o.back || { k: 'idle' }; return; } if (o.soft && (!this.can(u, tgt) || hyp(tgt.x - u.x, tgt.z - u.z) > 45)) { u.order = { k: 'idle' }; return; } }
-    else if (D.army && (o.k === 'idle' || o.k === 'amove')) {
+    else if (D.army && !D.cura && (o.k === 'idle' || o.k === 'amove')) { // o Médico fica fora: nele, tg guarda o aliado que está curando
       u.look -= dt; if (u.look <= 0) { u.look = .3; const e = this.acquire(u, (D.agg || D.range + 5) + al); u.tg = e ? e.id : 0; } tgt = this.ents.get(u.tg);
     }
     if (tgt) {
@@ -516,11 +522,12 @@ class Sim {
       for (let j = i + 1; j < us.length; j++) { const b = us[j]; if (!!a.D.air !== !!b.D.air || (a.order.k === 'gather' && b.order.k === 'gather')) continue;
         const dx = a.x - b.x, dz = a.z - b.z, m = a.r + b.r + .25; if (Math.abs(dx) > m || Math.abs(dz) > m) continue; const d = hyp(dx, dz) || .01; if (d >= m) continue;
         const p = (m - d) / d * .5, wa = b.r / (a.r + b.r) * (a.drive ? .2 : 1), wb = a.r / (a.r + b.r) * (b.drive ? .2 : 1); a.x += dx * p * wa; a.z += dz * p * wa; b.x -= dx * p * wb; b.z -= dz * p * wb; } }
-    for (const u of us) if (!u.drive) collide(u, u.r, u.D.air ? [] : this.solids);
+    for (const u of us) if (!u.drive) collide(u, u.r, u.D.air ? [] : u.D.meio & AGUA ? this.secos : this.solids);
     const nv = rioNivel(this.time, calmo), larg = rioLargura(nv);
     for (const u of us) if (!u.D.air && !u.dead && u.y < .5) {
-      if (M.LAVA.some(l => hyp(u.x - l[0], u.z - l[1]) < l[2] - .4) || (M.rioLava && nv < .6 && M.noLeito(u.x, u.z, larg - .4))) this.ambiente(u, (this.raca[u.team] === 1 ? 8 : 22) * dt, 2);
-      if (nv >= .6 && M.noLeito(u.x, u.z, larg - 1.5, nv >= RIO_COBRE) /* na beirada é raso */) this.ambiente(u, (45 + u.D.hp * .3) * dt, M.rioLava ? 2 : 1); // mata antes que dê para atravessar
+      const m = u.D.meio, lava = M.LAVA.some(l => hyp(u.x - l[0], u.z - l[1]) < l[2] - .4) || (M.rioLava && M.noLeito(u.x, u.z, larg - .4, nv >= RIO_COBRE)); if (lava && !(m & FOGO) && nv < .6) this.ambiente(u, 22 * dt, 2);
+      if (u.hp < u.D.hp && (lava ? this.raca[u.team] === 1 : m & CHEIA && (M.noLeito(u.x, u.z, larg) && !M.rioLava || M.LAGOS.some(l => hyp(u.x - l[0], u.z - l[1]) < l[2])))) u.hp = Math.min(u.D.hp, u.hp + u.D.hp * .025 * dt); // em casa: Basalto na lava e Micélio na água se refazem
+      if (nv >= .6 && !M.salvo(m) && M.noLeito(u.x, u.z, larg - 1.5, nv >= RIO_COBRE) /* na beirada é raso */) this.ambiente(u, (45 + u.D.hp * .3) * dt, M.rioLava ? 2 : 1); // mata antes que dê para atravessar
     }
     if (nv >= .6) this.cx = this.cx.filter(c => !M.noLeito(c.x, c.z, larg - 1.5, nv >= RIO_COBRE)); // a enxurrada leva as caixas
     for (const e of this.ents.values()) if (!e.dead) { const calmo2 = this.time - (e.hit || -9); if (e.D.esc && calmo2 > 4 && e.esc < e.D.esc && !(e.built < 1)) e.esc = Math.min(e.D.esc, e.esc + e.D.esc * .16 * dt); { const r = this.ef(e, 'r', 0); if (r && e.hp < e.D.hp) e.hp = Math.min(e.D.hp, e.hp + e.D.hp * r * dt); } if (e.D.regen && calmo2 > 5 && e.hp < e.D.hp && !(e.built < 1)) e.hp = Math.min(e.D.hp, e.hp + e.D.hp * e.D.regen * dt); }
@@ -585,6 +592,8 @@ class Bot {
 const BASE = MAPAS[0].BASE; // as missões acontecem no Vale do Rio
 const longe = (u, m) => !u || hyp(u.x - m[0], u.z - m[1]) > 4.5;
 const chega = (S, M) => !!M.h && hyp(M.h.x - M.p.m[0], M.h.z - M.p.m[1]) < (M.p.raio || 4.5);
+const usou = (S, M) => !!M.h && M.h.pf > S.time; // ligou o poder
+const gasoso = S => S.own(0, u => u.t === 'coletor' && u.order.k === 'gather' && S.nodes[u.order.n]?.g).length > 0;
 // Personagens com nome. t e k dizem qual modelo aparece no retrato; as falas ficam nos passos das missões (fala: [quem, texto]).
 // Ao mudar uma fala, gere a voz de novo: python ferramentas/vozes.py PASTA_DOS_MODELOS elenco
 const ELENCO = {
@@ -597,10 +606,16 @@ const ELENCO = {
   taina: { nome: 'Tainá', papel: 'Piloto de Caça', t: 'caca', k: 0, txt: 'Voa baixo para ler as placas. Conhece o Pântano pelo cheiro.' },
   brasa: { nome: 'Brasa-Velha', papel: 'Anciã do Basalto', t: 'bruto', k: 1, txt: 'A pedra mais antiga da Caldeira. Lembra do planeta antes da primeira nave.' },
   raiz: { nome: 'Mãe-Raiz', papel: 'Voz do Micélio', t: 'bruto', k: 2, txt: 'Não é uma só. Quando ela diz nós, está contando você.' },
-  aurora: { nome: 'Aurora', papel: 'Juíza da Auréola', t: 'bruto', k: 3, txt: 'Veio julgar as três facções. Já escreveu a sentença.' }
+  aurora: { nome: 'Aurora', papel: 'Juíza da Auréola', t: 'bruto', k: 3, txt: 'Veio julgar as três facções. Já escreveu a sentença.' },
+  cisco: { nome: 'Cisco', papel: 'Lasca recém-solta', t: 'soldado', k: 1, txt: 'Tem um dia de idade e pernas novas. Quer ficar com tudo o que brilha.' },
+  fagulha: { nome: 'Fagulha', papel: 'Rastro', t: 'moto', k: 1, txt: 'Rola antes de pensar. Aposta corrida com a erupção, e às vezes ganha.' },
+  broto: { nome: 'Broto', papel: 'Esporo desgarrado', t: 'soldado', k: 2, txt: 'Faz parte de nós, mas gosta muito de ser eu.' },
+  tora: { nome: 'Tora', papel: 'Tronco', t: 'guardiao', k: 2, txt: 'Anda devagar. Chega.' },
+  lume: { nome: 'Lume', papel: 'Vigília recém-acesa', t: 'soldado', k: 3, txt: 'Tinha nove perguntas quando acendeu. Já respondeu quatro.' },
+  vesper: { nome: 'Vésper', papel: 'Olhar da Auréola', t: 'atirador', k: 3, txt: 'Julgou doze mundos sem um recurso. Este é o décimo terceiro.' }
 };
 const MISSOES = [
-  { nome: 'Pouso de emergência', hora: 'noite', resumo: 'Soldado. Aprenda a atirar, recarregar e aguentar o enxame.', t: 'soldado', ini: [-70, -8], passos: [
+  { nome: 'Pouso de emergência', aula: 1, hora: 'noite', resumo: 'Soldado. Aprenda a atirar, recarregar e aguentar o enxame.', t: 'soldado', ini: [-70, -8], passos: [
     { fala: ['duarte', 'Sua nave caiu, mas você não. Levante e vá até o sinalizador.'], txt: 'Ande com {andar} até o sinalizador. {correr} corre, {subir} pula, {lanterna} liga a lanterna.', m: [-56, 4], ok: (S, M) => !longe(M.h, M.p.m) },
     { txt: 'Acerte os três alvos. Botão direito mira com precisão.', on: (S, M) => M.cria('alvo', [[-44, 2], [-42, 9], [-46, -3]]), limpa: 1 },
     { txt: 'Troque de arma com 1 a 4 e recarregue com {recarregar}.', on: (S, M) => { M.h.trocas = M.h.recargas = 0; if (M.h.mun[0] > 30) M.h.mun[0] = 30; }, ok: (S, M) => M.h && M.h.trocas > 0 && M.h.recargas > 0 },
@@ -616,7 +631,7 @@ const MISSOES = [
     { fala: ['dora', 'Dois obeliscos. Quer uma dica? Atira neles.'], txt: 'Derrube os dois obeliscos.', on: (S, M) => { M.ajuda('tanque', [[-38, 30]]); M.ajuda('soldado', [[-40, 26], [-42, 28], [-40, 32]]); M.cria('torre', [[-4, -14], [10, -32]]); S.regrid(); }, limpa: 1 },
     { txt: 'Blindados inimigos. A traseira sofre o dobro do dano.', on: (S, M) => M.cria('tanque', [[22, -24], [30, -30], [26, -40]]), limpa: 1 },
     { fala: ['brasa', 'Vocês quebram uma pedra e acham que venceram a serra.'], txt: 'Destrua o Arco e encerre a produção deles.', on: (S, M) => { M.cria('quartel', [[44, -44]]); S.regrid(); M.cria('soldado', [[38, -38], [42, -36], [36, -42], [46, -36]]); }, limpa: 1 } ] },
-  { nome: 'Linha de suprimento', foto: ['coletor', 0], hora: 'tarde', resumo: 'Comando. Monte a base e junte as duas formas de jogar.', t: null, base: 1, passos: [
+  { nome: 'Linha de suprimento', aula: 1, foto: ['coletor', 0], hora: 'tarde', resumo: 'Comando. Monte a base e junte as duas formas de jogar.', t: null, base: 1, passos: [
     { fala: ['duarte', 'Hoje você comanda. Sem gás, os tanques não saem do papel.'], txt: 'Selecione um Coletor e clique com o direito na fumarola verde para colher gás.', m: [BASE[0][0] - 10.7, BASE[0][1] - 9], ok: S => S.own(0, u => u.t === 'coletor' && u.order.k === 'gather' && S.nodes[u.order.n]?.g).length > 0 },
     { txt: 'Com um Coletor selecionado, construa uma Torre na entrada da base.', m: [BASE[0][0] + 23, BASE[0][1] - 9], ok: S => S.own(0, e => e.t === 'torre').length > 0 },
     { txt: 'Clique no Quartel e treine três Soldados.', m: [BASE[0][0] + 17, BASE[0][1] + 3], on: (S, M) => { M.n0 = S.own(0, e => e.t === 'soldado').length; }, ok: (S, M) => S.own(0, e => e.t === 'soldado').length >= M.n0 + 3 },
@@ -662,7 +677,7 @@ const MISSOES = [
     { fala: ['brasa', 'Eles plantam torres. Eu arranco raiz de ferro.'], txt: 'Derrube as duas Torres. As Lascas vão com você.', on: (S, M) => { M.ajuda('soldado', [[-62, 20], [-66, 16], [-60, 26], [-70, 22]]); M.ajuda('medico', [[-70, 28]]); M.cria('torre', [[-46, -30], [-30, -52]]); M.cria('soldado', [[-40, -40], [-36, -36]]); }, limpa: 1 },
     { fala: ['duarte', 'Tanques para a frente! Alguém me diz que aquilo tem ponto fraco!'], txt: 'Os Tanques protegem a broca. Bata na traseira deles.', on: (S, M) => { M.cria('tanque', [[-24, -62], [-34, -72]]); M.cria('incendiario', [[-28, -56], [-38, -64]]); }, limpa: 1 },
     { fala: ['brasa', 'Aqui dorme a minha gente. Tirem a broca do berço.'], txt: 'Destrua o Quartel que cobre o ninho.', m: [-70, -84], on: (S, M) => { M.cria('quartel', [[-70, -84]]); M.cria('guardiao', [[-62, -78], [-66, -74]]); M.cria('soldado', [[-60, -84], [-72, -72], [-78, -74]]); }, limpa: 1 } ] },
-  { nome: 'Nós, o Pântano', foto: ['bruto', 2], mapa: 3, hora: 'noite', resumo: 'Comande o Micélio. Tropa barata, muita tropa, e paciência nenhuma.', t: null, base: 1, raca: [2, 0], passos: [
+  { nome: 'Nós, o Pântano', aula: 1, foto: ['bruto', 2], mapa: 3, hora: 'noite', resumo: 'Comande o Micélio. Tropa barata, muita tropa, e paciência nenhuma.', t: null, base: 1, raca: [2, 0], passos: [
     { fala: ['raiz', 'Acorda. Você é nós agora. Comece pela fome.'], txt: 'Selecione um Colhedor e clique com o direito na fumarola verde.', m: B => [B[0] - 10.7, B[1] - 9], ok: S => S.own(0, u => u.t === 'coletor' && u.order.k === 'gather' && S.nodes[u.order.n]?.g).length > 0 },
     { fala: ['raiz', 'Um Larvim é um lanche. Doze são um argumento.'], txt: 'No Casulo, treine Larvins até ter doze. Cada treino traz três.', m: B => [B[0] + 17, B[1] + 3], on: S => { S.ore[0] += 250; }, ok: S => S.own(0, e => e.t === 'cria').length >= 12 },
     { fala: ['bento', 'Colônia chegando. Quem deixou esse jardim crescer?'], txt: 'A Colônia vem limpar o Pântano. Cerque a tropa deles.', m: B => [B[0] + 23, B[1] - 9], on: (S, M) => { const [x, z] = M.B; S.ore[0] += 200; M.ondas([['soldado', 5], ['guardiao', 3], ['moto', 5]], [[x + 48, z - 40], [x + 26, z - 58]], 18, 15); }, limpa: 1 },
@@ -671,7 +686,109 @@ const MISSOES = [
     { fala: ['duarte', 'Todo mundo aqui. Até eu. Se der errado, foi um prazer.'], txt: 'O elenco chegou. Segure a base contra três ataques.', m: B => [B[0] + 23, B[1] - 9], on: (S, M) => { const [x, z] = M.B; S.ore[0] += 400; S.gas[0] += 150; S.add('fabrica', 0, x - 2, z + 22, 1); S.regrid(); M.heroi('guardiao', 'bento', [x + 24, z - 14]); M.heroi('atirador', 'lia', [x + 18, z - 12]); M.heroi('granadeiro', 'dora', [x + 20, z - 8]); M.heroi('medico', 'jonas', [x + 16, z - 8]); M.heroi('caca', 'taina', [x + 10, z - 14]); M.heroi('moto', 'rafa', [x + 22, z - 18]);
       M.ondas([['cria', 12], ['soldado', 6], ['tanque', 2]], [[x + 60, z - 40], [x + 30, z - 70]], 22, 25); }, limpa: 1 },
     { fala: ['aurora', 'Três povos, um planeta, nenhum acordo. A sentença é a luz.'], txt: 'Avance e destrua os Faróis e a Égide no meio da Geleira.', on: (S, M) => { S.ore[0] += 500; S.gas[0] += 200; M.cria('torre', [[4, 4], [-6, -16]]); M.cria('guardiao', [[0, -4], [6, -4]]); M.cria('granadeiro', [[8, 0]]); }, limpa: 1 },
-    { fala: ['brasa', 'Gente de lata. A luz também queima a pedra. Desta vez, vamos juntos.'], txt: 'O Basalto mandou ajuda. Derrube o Trono e a Juíza.', m: (B, C) => C, on: (S, M) => { const [x, z] = M.C; S.ore[0] += 700; S.gas[0] += 300; M.ajuda('bruto', [[-60, 40], [-56, 46]]); M.cria('central', [[x, z]]); M.cria('torre', [[x - 14, z + 8], [x - 6, z + 16]]); M.cria('soldado', [[x - 10, z + 12], [x - 12, z + 4], [x - 4, z + 14]]); const j = M.cria('bruto', [[x - 16, z + 14]])[0]; j.caca = 0; j.quem = 'aurora'; j.firme = .6; }, limpa: 1 } ] }
+    { fala: ['brasa', 'Gente de lata. A luz também queima a pedra. Desta vez, vamos juntos.'], txt: 'O Basalto mandou ajuda. Derrube o Trono e a Juíza.', m: (B, C) => C, on: (S, M) => { const [x, z] = M.C; S.ore[0] += 700; S.gas[0] += 300; M.ajuda('bruto', [[-60, 40], [-56, 46]]); M.cria('central', [[x, z]]); M.cria('torre', [[x - 14, z + 8], [x - 6, z + 16]]); M.cria('soldado', [[x - 10, z + 12], [x - 12, z + 4], [x - 4, z + 14]]); const j = M.cria('bruto', [[x - 16, z + 14]])[0]; j.caca = 0; j.quem = 'aurora'; j.firme = .6; }, limpa: 1 } ] },
+  // ── Campanha do Basalto ──
+  { nome: 'Uma lasca se solta', aula: 1, mapa: 1, hora: 'tarde', resumo: 'Aprenda o Basalto: andar, atirar, tomar banho de lava e cruzar o rio de fogo a pé.', t: 'soldado', quem: 'cisco', firme: .7, ini: [-78, 84], raca: [1, 0], passos: [
+    { fala: ['brasa', 'Pequeno. Acorda. Mil anos de sono já chega.'], txt: 'Ande com {andar} até o sinalizador. {correr} corre, {subir} pula e o mouse olha em volta.', m: [-54, 88], ok: chega },
+    { fala: ['cisco', 'Eu tenho pernas! Desde quando eu tenho pernas?'], txt: 'A Colônia deixou três alvos de treino. Clique para atirar; o botão direito mira.', on: (S, M) => M.cria('alvo', [[-44, 86], [-42, 94], [-48, 98]]), limpa: 1 },
+    { fala: ['brasa', 'A lava não queima os nossos. Ela lembra quem você é.'], txt: 'Você está ferido. Entre na poça de lava: o Basalto anda nela e se cura.', m: [-34, 60], solto: 1, on: (S, M) => { M.h.hp = M.h.D.hp * .4; }, ok: (S, M) => chega(S, M) && M.h.hp > M.h.D.hp * .7 },
+    { fala: ['cisco', 'Estou aceso por dentro. Isso é normal?'], txt: 'Aperte {poder} para ligar o Sangue de lava: você corre mais e atira mais rápido por alguns segundos.', ok: usou },
+    { fala: ['duarte', 'Patrulha, relatório. Como assim, a areia está pegando fogo?'], txt: 'Os Galgos acharam você. Troque de arma com 1 a 4 e recarregue com {recarregar}.', on: (S, M) => M.cria('cria', M.roda(-6, 82, 5, 8)), limpa: 1 },
+    { fala: ['brasa', 'As pontes são deles. O rio de fogo é nosso.'], txt: 'Atravesse o rio de lava a pé. A Colônia só passa pelas pontes.', m: [40, 2], raio: 6, ok: chega },
+    { fala: ['cisco', 'Chegaram mais pedras! Oi, pedras!'], txt: 'As Lascas seguem você. Aperte {tropa} para mandar a tropa atacar onde você mira, e limpe o posto da Colônia.', on: (S, M) => { M.ajuda('soldado', [[34, 6], [38, 8], [32, 0], [36, -4]]); M.ajuda('medico', [[34, 2]]); M.cria('torre', [[70, -22]]); M.cria('soldado', [[62, -14], [66, -20], [72, -14]]); M.cria('incendiario', [[64, -26]]); }, limpa: 1 } ] },
+  { nome: 'A montanha faz conta', aula: 1, foto: ['tanque', 1], mapa: 1, hora: 'noite', resumo: 'Aprenda a comandar o Basalto: gás, defesa, tropa e um ataque por dentro da lava.', t: null, base: 1, raca: [1, 0], passos: [
+    { fala: ['brasa', 'Comandar é decidir qual pedra cai primeiro.'], txt: 'Arraste para selecionar os Cavadores e clique com o direito na fumarola verde para colher gás.', m: B => [B[0] - 10.7, B[1] - 9], ok: gasoso },
+    { fala: ['cisco', 'Eu contei a gente. Deu muitos. Muitos é um número?'], txt: 'Com um Cavador selecionado, construa um Obelisco na entrada da base.', m: B => [B[0] + 23, B[1] - 9], on: S => { S.ore[0] += 200; }, ok: S => S.own(0, e => e.t === 'torre').length > 0 },
+    { txt: 'Clique no Arco e treine três Lascas. O Arco é o prédio que faz a tropa a pé.', m: B => [B[0] + 17, B[1] + 3], on: (S, M) => { S.ore[0] += 200; M.n0 = S.own(0, e => e.t === 'soldado').length; }, ok: (S, M) => S.own(0, e => e.t === 'soldado').length >= M.n0 + 3 },
+    { fala: ['brasa', 'O fogo guardado não esquenta ninguém. Solte.'], txt: 'Selecione as Lascas e aperte {poder} para ligar o poder de todas de uma vez.', ok: S => S.own(0, e => e.D.army && e.pf > S.time).length > 0 },
+    { fala: ['duarte', 'Achamos a cratera deles. Entrem, saiam, e ninguém pisa no laranja.'], txt: 'A Colônia ataca. Quem está ferido se cura parado dentro da lava.', m: B => [B[0] + 23, B[1] - 9], on: (S, M) => { const [x, z] = M.B; M.ondas([['cria', 7], ['soldado', 5], ['moto', 4]], [[x + 40, z - 46], [x + 48, z - 30]], 16, 14); }, limpa: 1 },
+    { fala: ['brasa', 'Eles vigiam as pontes. Que vigiem.'], txt: 'Mande a tropa direto pelo rio de lava e destrua o Quartel do outro lado.', on: (S, M) => { S.ore[0] += 600; S.gas[0] += 200; M.ajuda('tanque', [[-58, 66], [-54, 72]]); M.ajuda('soldado', [[-60, 74], [-56, 78], [-62, 70]]); M.cria('quartel', [[42, -34]]); M.cria('torre', [[8, -8], [50, -24]]); M.cria('soldado', [[36, -26], [44, -24], [34, -34]]); }, limpa: 1 } ] },
+  { nome: 'Fogo no jardim', mapa: 3, hora: 'noite', resumo: 'Fornalha contra o Micélio. Queime o caminho antes que ele cresça de volta.', t: 'incendiario', quem: 'cisco', firme: .55, ini: [-78, 74], raca: [1, 2], passos: [
+    { fala: ['cisco', 'Troquei de forma! Agora eu cuspo fogo. Desculpa, planta.'], txt: 'Vá até o sinalizador. O jato alcança pouco: chegue perto e segure o clique.', m: [-60, 62], ok: chega },
+    { fala: ['raiz', 'Pedra quente. Nós já comemos pedra quente.'], txt: 'Queime o enxame. {poder} liga a Boca de fornalha, que alcança mais longe.', on: (S, M) => { M.ajuda('soldado', [[-64, 66], [-58, 68]]); M.cria('cria', M.roda(-26, 62, 6, 12)); }, limpa: 1 },
+    { fala: ['cisco', 'Eles nadam? Ninguém me avisou que planta nadava!'], txt: 'O Micélio atravessa os lagos. Segure a margem com a tropa.', m: [-58, 58], on: (S, M) => { M.ajuda('guardiao', [[-52, 60], [-54, 54]]); M.ajuda('medico', [[-62, 62]]); M.ondas([['cria', 10], ['soldado', 5], ['cria', 14]], [[-32, 40], [-18, 70], [-50, 24]], 14, 8); }, limpa: 1 },
+    { fala: ['brasa', 'Fundo de lago não é berço de montanha. Tire a gente daí.'], txt: 'Destrua o Casulo e os dois Espinhos que cresceram em cima do ninho.', on: (S, M) => { M.ajuda('tanque', [[-60, 52]]); M.ajuda('soldado', [[-62, 58], [-56, 64]]); M.cria('quartel', [[-14, 62]]); M.cria('torre', [[-24, 54], [-16, 74]]); M.cria('soldado', [[-22, 64], [-20, 58]]); }, limpa: 1 } ] },
+  { nome: 'Roda de fogo', mapa: 1, hora: 'tarde', resumo: 'Rastro na erupção. A lava sobe, a Colônia foge, e você acelera para dentro.', t: 'moto', quem: 'fagulha', firme: .6, ini: [-94, 58], raca: [1, 0], passos: [
+    { fala: ['fagulha', 'Fagulha na pista! A pista sou eu!'], txt: '{frente} acelera, o mouse guia e {poder} liga o Pedra que rola. Vá até o sinalizador.', m: [-60, 92], raio: 7, ok: chega },
+    { fala: ['fagulha', 'Tem um atalho. Ele é laranja e borbulha.'], txt: 'Corte caminho pela poça de lava antes que o tempo acabe. Ela não queima você.', recuo: 'O tempo acabou. Vá em linha reta, por dentro da lava.', tempo: 22, m: [-34, 60], solto: 1, raio: 6, ok: chega },
+    { fala: ['rafa', 'Ei! Essa é a minha pista! Quem deixou uma roda andar sozinha?'], txt: 'Derrube as Motos da Colônia.', on: (S, M) => M.cria('moto', [[-20, 30], [-14, 36], [-26, 24]]), limpa: 1 },
+    { fala: ['duarte', 'Erupção! Todo mundo para longe do rio! Agora!'], txt: 'A lava está subindo. Atravesse por dentro dela enquanto a Colônia espera na margem.', recuo: 'O tempo acabou. Tente outra vez, sem medo da lava.', m: [34, -34], raio: 8, cheia: 150, tempo: 34, ok: chega },
+    { fala: ['fagulha', 'Cheguei antes do rio! E eu vim por dentro dele!'], txt: 'Destrua o depósito da Colônia antes que a lava baixe.', cheia: 1, on: (S, M) => { M.ajuda('soldado', [[40, -30], [36, -40], [44, -36]]); M.ajuda('tanque', [[38, -36]]); M.cria('fabrica', [[66, -52]]); M.cria('soldado', [[58, -46], [62, -42]]); M.cria('torre', [[72, -42]]); }, limpa: 1 } ] },
+  { nome: 'O berço da lava', foto: ['bruto', 1], mapa: 1, hora: 'noite', resumo: 'Comando contra a Auréola. A luz quer apagar o vulcão. O vulcão discorda.', t: null, base: 1, raca: [1, 3], passos: [
+    { fala: ['aurora', 'O fogo de vocês consta como risco ao planeta. Será apagado.'], txt: 'A Auréola vem apagar a Cratera. Segure os três ataques: o escudo deles volta se você parar de bater.', m: B => [B[0] + 23, B[1] - 9], on: (S, M) => { const [x, z] = M.B; S.ore[0] += 500; S.gas[0] += 150; S.add('fabrica', 0, x - 2, z + 22, 1); S.regrid(); M.heroi('bruto', 'brasa', [x + 24, z - 16]); M.heroi('soldado', 'cisco', [x + 20, z - 12]); M.heroi('moto', 'fagulha', [x + 26, z - 8]); M.ondas([['cria', 8], ['soldado', 5], ['guardiao', 3]], [[x + 42, z - 46], [x + 50, z - 28]], 20, 25); }, limpa: 1 },
+    { fala: ['cisco', 'Tem uma luz do outro lado do rio. Posso apagar? Posso?'], txt: 'Cruze o rio de lava e derrube os dois Faróis e o Claustro.', on: (S, M) => { S.ore[0] += 500; S.gas[0] += 200; M.ajuda('granadeiro', [[-64, 70], [-60, 66]]); M.cria('torre', [[34, -22], [22, -44]]); M.cria('quartel', [[42, -42]]); M.cria('soldado', [[34, -34], [40, -32], [30, -40]]); }, limpa: 1 },
+    { fala: ['brasa', 'Vocês trouxeram um trono para um vulcão. O vulcão já tem dono.'], txt: 'Destrua o Trono da Auréola.', m: (B, C) => C, on: (S, M) => { const [x, z] = M.C; S.ore[0] += 700; S.gas[0] += 300; M.ajuda('bruto', [[-60, 74], [-64, 66]]); M.ajuda('tanque', [[-56, 66]]); M.cria('central', [[x, z]]); M.cria('torre', [[x - 14, z + 8]]); M.cria('soldado', [[x - 10, z + 12], [x - 12, z + 4], [x - 4, z + 14]]); M.cria('tanque', [[x - 16, z + 14]]); }, limpa: 1 } ] },
+  // ── Campanha do Micélio ──
+  { nome: 'Um esporo ao vento', aula: 1, mapa: 3, hora: 'tarde', resumo: 'Aprenda o Micélio: andar, atirar, nadar nos lagos e crescer de volta.', t: 'soldado', quem: 'broto', firme: .65, ini: [-78, 82], raca: [2, 0], passos: [
+    { fala: ['raiz', 'Você caiu longe, Broto. Caminhe. Nós esperamos em todo lugar.'], txt: 'Ande com {andar} até o sinalizador. {correr} corre, {subir} pula e o mouse olha em volta.', m: [-68, 62], ok: chega },
+    { fala: ['broto', 'Eu sou nós? Mas eu gosto tanto de ser eu.'], txt: 'Acerte os três alvos da Colônia. Clique para atirar; o botão direito mira.', on: (S, M) => M.cria('alvo', [[-62, 52], [-68, 48], [-56, 58]]), limpa: 1 },
+    { fala: ['raiz', 'Água é o nosso sangue emprestado. Entre.'], txt: 'Você está ferido. Entre no lago: o Micélio nada nele e se cura. Os outros precisam dar a volta.', m: [-44, 48], solto: 1, on: (S, M) => { M.h.hp = M.h.D.hp * .4; }, ok: (S, M) => chega(S, M) && M.h.hp > M.h.D.hp * .7 },
+    { fala: ['broto', 'Minha cabeça está fazendo cócegas. Vou espirrar!'], txt: 'Aperte {poder} para ligar a Febre de esporos: você corre, atira mais rápido e recupera vida.', ok: usou },
+    { fala: ['bento', 'Tem um cogumelo olhando para mim. Duarte, isso é permitido?'], txt: 'A patrulha da Colônia viu você. Troque de arma com 1 a 4 e recarregue com {recarregar}.', on: (S, M) => { M.cria('soldado', [[-14, 40], [-10, 34], [-16, 30]]); }, limpa: 1 },
+    { fala: ['raiz', 'Ninguém é um só. Olhe para trás.'], txt: 'O enxame segue você. Aperte {tropa} para mandar a tropa atacar onde você mira, e derrube a Torre.', on: (S, M) => { M.ajuda('cria', M.roda(-40, 36, 4, 9)); M.ajuda('soldado', [[-44, 34], [-38, 30]]); M.cria('torre', [[-8, 22]]); M.cria('soldado', [[-12, 28], [-4, 28]]); }, limpa: 1 } ] },
+  { nome: 'Três silêncios', mapa: 2, hora: 'noite', resumo: 'Ferrão contra a Auréola. Apague as luzes da Geleira uma por uma.', t: 'atirador', quem: 'broto', firme: .55, ini: [-86, 44], raca: [2, 3], passos: [
+    { fala: ['broto', 'Raiz, está frio. Fungo não tem casaco.'], txt: 'Vá até o sinalizador. O botão direito usa a luneta e {noturna} liga a visão noturna.', m: [-72, 14], ok: chega },
+    { fala: ['aurora', 'Vigílias em posição. Nada cresce sem autorização.'], txt: 'Derrube as três Vigílias. {poder} liga o Ferrão venenoso: o próximo tiro vale mais que o dobro.', on: (S, M) => { M.cria('soldado', [[-34, -8], [-28, 6], [-36, -26]]); for (const e of M.alvos) e.caca = 0; }, limpa: 1 },
+    { fala: ['broto', 'Elas brilham quando ficam bravas. Todas elas ficaram bravas.'], txt: 'Segure a posição com a tropa. O lago gelado é passagem para você.', m: [-62, 2], on: (S, M) => { M.ajuda('guardiao', [[-56, 0], [-56, 8]]); M.ajuda('cria', M.roda(-60, -4, 3, 6)); M.ajuda('medico', [[-66, 4]]); M.ondas([['cria', 8], ['soldado', 4], ['cria', 10]], [[-22, -20], [-14, 14], [-34, -44]], 14, 8); }, limpa: 1 },
+    { fala: ['raiz', 'A última luz é a maior. Também é a mais sozinha.'], txt: 'Destrua o Farol e o Pilar. Atire de longe e deixe o enxame chegar perto.', on: (S, M) => { M.ajuda('tanque', [[-58, -6]]); M.ajuda('cria', M.roda(-56, 4, 3, 6)); M.cria('torre', [[-8, -14]]); M.cria('tanque', [[-14, -22]]); }, limpa: 1 } ] },
+  { nome: 'A cheia é nossa', mapa: 3, hora: 'tarde', resumo: 'Tronco na enchente. A água que afoga a Colônia é a sua estrada.', t: 'guardiao', quem: 'tora', firme: .5, ini: [-50, 72], raca: [2, 0], passos: [
+    { fala: ['tora', 'Tora anda devagar. Tora chega.'], txt: 'Vá até a margem do rio. A casca corta mais da metade do dano que vem de frente.', m: [-26, 10], raio: 6, ok: chega },
+    { fala: ['duarte', 'Segurem a ponte. Nada verde passa daqui.'], txt: 'Segure a margem contra a tropa da ponte. {poder} liga a Casca grossa.', on: (S, M) => { M.ajuda('soldado', [[-32, 12], [-30, 18], [-36, 8]]); M.ajuda('medico', [[-36, 14]]); M.ondas([['soldado', 4], ['incendiario', 3], ['soldado', 5]], [[14, -14], [22, -4]], 14, 6); }, limpa: 1 },
+    { fala: ['raiz', 'A chuva da serra desceu. Entre no rio, Tora. Entre fundo.'], txt: 'A enchente chegou. Entre no meio do rio: o Micélio não se afoga.', recuo: 'A água baixou. Tente outra vez e vá direto ao rio.', cheia: 152, tempo: 34, m: [-30, -32], solto: 1, raio: 7, ok: (S, M) => chega(S, M) && S.time % RIO_CICLO > 173 },
+    { fala: ['bento', 'Eles estão saindo da água. Por que eles estão saindo da água?'], txt: 'Suba do outro lado e pegue a Torre da ponte por trás.', cheia: 1, on: (S, M) => { M.ajuda('cria', M.roda(-26, -40, 4, 9)); M.ajuda('soldado', [[-30, -44], [-22, -44]]); M.cria('torre', [[16, -20]]); M.cria('soldado', [[10, -26], [20, -26]]); M.cria('guardiao', [[14, -28]]); }, limpa: 1 } ] },
+  { nome: 'Esporo na engrenagem', mapa: 0, hora: 'noite', resumo: 'Trufa contra a Colônia. Ferrugem é só mais um tipo de fungo.', t: 'granadeiro', quem: 'broto', firme: .55, ini: [-80, 40], raca: [2, 0], passos: [
+    { fala: ['broto', 'Raiz, eu engoli uma coisa redonda e ela está fazendo tique.'], txt: 'Vá até o sinalizador. A trufa explode em área e dobra contra prédios.', m: [-56, 14], ok: chega },
+    { fala: ['dora', 'Quem é que joga bomba na minha bomba?'], txt: 'Derrube as duas Torres. Seu alcance é maior que o delas.', on: (S, M) => { M.ajuda('guardiao', [[-52, 10], [-54, 18]]); M.cria('torre', [[-20, -4], [-26, 22]]); }, limpa: 1 },
+    { fala: ['dora', 'Achei o cogumelo! É esse aí, o que está rindo!'], txt: 'Segure o contra-ataque. {poder} liga as Trufas em série.', m: [-46, 12], on: (S, M) => { M.ajuda('cria', M.roda(-42, 12, 4, 9)); M.ajuda('incendiario', [[-41, 16], [-42, 6]]); M.ajuda('medico', [[-50, 14]]); M.ondas([['cria', 8], ['soldado', 5], ['moto', 4]], [[2, -12], [-6, 30], [-22, -34]], 14, 7); }, limpa: 1 },
+    { fala: ['raiz', 'Coma o ferro devagar. O ferro não foge.'], txt: 'Destrua a Fábrica e o Tanque que a protege.', on: (S, M) => { M.ajuda('tanque', [[-44, 4]]); M.ajuda('soldado', [[-44, 16], [-46, 2]]); M.cria('fabrica', [[34, -30]]); M.cria('tanque', [[24, -22]]); M.cria('soldado', [[30, -22], [38, -22], [26, -28]]); }, limpa: 1 } ] },
+  { nome: 'Raiz funda', foto: ['tanque', 2], mapa: 3, hora: 'noite', resumo: 'Comando contra o Basalto. O fogo desceu a serra para secar o Pântano.', t: null, base: 1, raca: [2, 1], passos: [
+    { fala: ['brasa', 'Vocês cresceram sobre os meus mortos. Hoje eu podo.'], txt: 'Três ataques do Basalto. Recue os feridos para o lago: na água eles se curam.', m: B => [B[0] + 23, B[1] - 9], on: (S, M) => { const [x, z] = M.B; S.ore[0] += 500; S.gas[0] += 150; S.add('fabrica', 0, x - 2, z + 22, 1); S.regrid(); M.heroi('soldado', 'broto', [x + 20, z - 12]); M.heroi('guardiao', 'tora', [x + 24, z - 14]); M.ajuda('cria', M.roda(x + 22, z - 18, 4, 9)); M.ondas([['cria', 10], ['incendiario', 4], ['soldado', 6]], [[x + 48, z - 40], [x + 26, z - 58]], 20, 22); }, limpa: 1 },
+    { fala: ['broto', 'Eles são feitos de chão. A gente mora no chão. Dá para conversar?'], txt: 'Atravesse o rio em qualquer ponto e destrua o Arco e os Obeliscos.', on: (S, M) => { S.ore[0] += 500; S.gas[0] += 200; M.ajuda('tanque', [[-60, 70], [-64, 76]]); M.cria('quartel', [[36, -42]]); M.cria('torre', [[24, -28], [44, -28]]); M.cria('soldado', [[28, -36], [30, -30], [38, -32]]); }, limpa: 1 },
+    { fala: ['raiz', 'Pedra, escute. Onde a raiz entra, a montanha não cai.'], txt: 'Destrua a Cratera do Basalto e termine a guerra no Pântano.', m: (B, C) => C, on: (S, M) => { const [x, z] = M.C; S.ore[0] += 700; S.gas[0] += 300; M.ajuda('bruto', [[-58, 72], [-62, 66]]); M.cria('central', [[x, z]]); M.cria('torre', [[x - 14, z + 8]]); M.cria('soldado', [[x - 10, z + 12], [x - 12, z + 4], [x - 4, z + 14]]); const j = M.cria('bruto', [[x - 16, z + 14]])[0]; j.caca = 0; j.quem = 'brasa'; j.firme = .6; }, limpa: 1 } ] },
+  // ── Campanha da Auréola ──
+  { nome: 'Primeira luz', aula: 1, mapa: 2, hora: 'tarde', resumo: 'Aprenda a Auréola: atirar, cuidar do escudo e flutuar sobre os lagos.', t: 'soldado', quem: 'lume', firme: .7, ini: [-88, 52], raca: [3, 1], passos: [
+    { fala: ['aurora', 'Lume. Você foi acesa hoje. Tente não se apagar hoje.'], txt: 'Ande com {andar} até o sinalizador. {correr} corre, {subir} pula e o mouse olha em volta.', m: [-76, 40], ok: chega },
+    { fala: ['lume', 'Eu tenho uma pergunta. Na verdade, eu tenho nove.'], txt: 'Acerte os três alvos. Clique para atirar; o botão direito mira.', on: (S, M) => M.cria('alvo', [[-70, 46], [-66, 50], [-72, 54]]), limpa: 1 },
+    { fala: ['aurora', 'O gelo não sustenta os outros povos. Você não precisa de sustento.'], txt: 'A Auréola flutua. Passe por cima do lago, em linha reta.', m: [-30, 32], solto: 1, ok: chega },
+    { fala: ['lume', 'O meu escudo quebrou. Eu quebrei?'], txt: 'Seu escudo zerou. Fique alguns segundos sem levar tiro e ele volta sozinho.', on: (S, M) => { M.h.esc = 0; M.h.hit = S.time; }, ok: (S, M) => !!M.h && M.h.esc >= M.h.D.esc * .9 },
+    { txt: 'Aperte {poder} para ligar a Salva solar: você atira mais rápido e recupera parte do escudo na hora.', ok: usou },
+    { fala: ['cisco', 'Olha, uma luzinha! Posso ficar com ela?'], txt: 'As Estilhas do Basalto acharam você. Troque de arma com 1 a 4 e recarregue com {recarregar}.', on: (S, M) => M.cria('cria', M.roda(4, 20, 5, 8)), limpa: 1 },
+    { fala: ['aurora', 'Suas irmãs chegaram. Aponte, e elas obedecem.'], txt: 'Aperte {tropa} para mandar a tropa atacar onde você mira. Derrube o Obelisco.', on: (S, M) => { M.ajuda('soldado', [[-20, 28], [-18, 22], [-22, 18]]); M.ajuda('medico', [[-24, 24]]); M.cria('torre', [[16, 4]]); M.cria('soldado', [[10, 10], [18, 12], [8, 2]]); }, limpa: 1 } ] },
+  { nome: 'O tribunal desce', aula: 1, foto: ['bruto', 3], mapa: 0, hora: 'tarde', resumo: 'Aprenda a comandar a Auréola: poucos, caros e com escudo que volta.', t: null, base: 1, raca: [3, 0], passos: [
+    { fala: ['aurora', 'O tribunal está instalado. Alimente a luz.'], txt: 'Arraste para selecionar os Servos e clique com o direito na fumarola verde para colher gás.', m: B => [B[0] - 10.7, B[1] - 9], ok: gasoso },
+    { fala: ['lume', 'Se a gente veio julgar, por que trouxe canhão?'], txt: 'Com um Servo selecionado, construa um Farol na entrada da base.', m: B => [B[0] + 23, B[1] - 9], on: S => { S.ore[0] += 250; }, ok: S => S.own(0, e => e.t === 'torre').length > 0 },
+    { txt: 'Clique no Claustro e treine duas Vigílias. Cada uma custa mais e vale mais.', m: B => [B[0] + 17, B[1] + 3], on: (S, M) => { S.ore[0] += 250; M.n0 = S.own(0, e => e.t === 'soldado').length; }, ok: (S, M) => S.own(0, e => e.t === 'soldado').length >= M.n0 + 2 },
+    { txt: 'Selecione as Vigílias e aperte {poder}. O poder da Auréola devolve parte do escudo.', ok: S => S.own(0, e => e.D.army && e.pf > S.time).length > 0 },
+    { fala: ['duarte', 'Tribunal? Eu nem recebi a intimação!'], txt: 'A Colônia ataca. Recue quem perdeu o escudo, espere voltar e avance de novo.', m: B => [B[0] + 23, B[1] - 9], on: (S, M) => { const [x, z] = M.B; M.ondas([['cria', 7], ['soldado', 5], ['guardiao', 3]], [[x + 45, z - 47], [x + 29, z - 61]], 17, 14); }, limpa: 1 },
+    { fala: ['aurora', 'Primeira sentença. Execute.'], txt: 'Passe por cima do rio em qualquer ponto e destrua o Quartel da Colônia.', on: (S, M) => { S.ore[0] += 600; S.gas[0] += 200; M.ajuda('tanque', [[-62, 62]]); M.ajuda('soldado', [[-66, 60], [-60, 68], [-68, 66]]); M.cria('quartel', [[36, -34]]); M.cria('torre', [[26, -22]]); M.cria('soldado', [[30, -30], [38, -24], [32, -40]]); }, limpa: 1 } ] },
+  { nome: 'Prova de fogo', mapa: 1, hora: 'noite', resumo: 'Pilar contra o Basalto. Um julgamento na boca do vulcão.', t: 'tanque', quem: 'vesper', firme: .7, ini: [-72, 80], raca: [3, 1], passos: [
+    { fala: ['vesper', 'Vésper na escuta. Já julguei doze mundos. Nenhum pediu recurso.'], txt: '{esq} e {dir} giram o corpo, o mouse gira o canhão. Vá até o sinalizador, longe da lava: ela queima a Auréola.', m: [-50, 90], ok: chega },
+    { fala: ['cisco', 'Moça da luz! Isso aqui é a nossa casa, sabia?'], txt: 'Quebre as Estilhas. O tiro explode em área.', on: (S, M) => M.cria('cria', M.roda(-18, 74, 6, 11)), limpa: 1 },
+    { fala: ['lume', 'Vésper, ele falou casa. Isso não estava no processo.'], txt: 'Dois Aríetes. A traseira sofre o dobro do dano, e {poder} liga a Lança da aurora.', on: (S, M) => { M.ajuda('soldado', [[-52, 86], [-48, 94]]); M.ajuda('medico', [[-54, 92]]); M.cria('tanque', [[-16, 66], [-10, 78]]); }, limpa: 1 },
+    { fala: ['brasa', 'Julgue a pedra, luz. Ela estava aqui antes da lei.'], txt: 'Destrua o Arco e o Obelisco na beira do rio.', on: (S, M) => { M.ajuda('guardiao', [[-44, 86], [-46, 80]]); M.cria('quartel', [[2, 64]]); M.cria('torre', [[-10, 60]]); M.cria('soldado', [[-6, 68], [-4, 74], [4, 74]]); }, limpa: 1 } ] },
+  { nome: 'O olho do céu', mapa: 3, hora: 'tarde', resumo: 'Véu contra o Micélio. Do alto, o Pântano inteiro parece uma pessoa só.', t: 'caca', quem: 'lume', ini: [-84, 74], raca: [3, 2], passos: [
+    { fala: ['lume', 'Eu estou voando! Isso responde a quarta pergunta!'], txt: '{frente} avança para onde você olha. {subir} sobe, {descer} desce. Voe até o sinalizador.', m: [-44, 28], raio: 9, ok: chega },
+    { fala: ['broto', 'Tem uma estrela aqui embaixo... digo, aí em cima!'], txt: 'Derrube as três Revoadas. {poder} liga o Véu cortante, que dobra a cadência.', on: (S, M) => M.cria('caca', [[2, 4], [8, 14], [12, -8]]), limpa: 1 },
+    { fala: ['vesper', 'Minha patrulha ficou presa na lama. Não faça perguntas. Atire.'], txt: 'Cubra a patrulha até o ataque acabar.', recuo: 'A patrulha caiu. Tente de novo.', m: [30, -2], raio: 9, perde: (S, M) => M.salva.every(e => e.dead),
+      on: (S, M) => { M.salva = [M.heroi('atirador', 'vesper', [30, -2]), ...M.ajuda('soldado', [[27, 1], [33, 1], [30, 3]]), ...M.ajuda('guardiao', [[34, -4], [26, -4]])]; M.ondas([['cria', 9], ['soldado', 5], ['cria', 12]], [[70, -30], [10, -52], [80, 10]], 13, 8); }, limpa: 1 },
+    { fala: ['raiz', 'Vocês olham de cima e chamam isso de ver.'], txt: 'Destrua os dois Espinhos e o Viveiro.', on: (S, M) => { M.cria('torre', [[58, -46], [74, -58]]); M.cria('hangar', [[66, -66]]); }, limpa: 1 } ] },
+  { nome: 'A testemunha', mapa: 0, hora: 'noite', resumo: 'Olhar na escolta. Leve o Servo que gravou tudo até o fim do vale.', t: 'atirador', quem: 'vesper', firme: .5, ini: [-84, 30], raca: [3, 0], passos: [
+    { fala: ['vesper', 'Um Servo gravou o que aconteceu na Caldeira. Quero ouvir.'], txt: 'Vá até o Servo. O botão direito usa a luneta e {noturna} liga a visão noturna.', m: [-70, 24], ok: chega },
+    { fala: ['lume', 'Sou eu, Vésper. Fui eu que mandei gravar.'], txt: 'Escolte o Servo. Ele só anda com você por perto e o caminho limpo.', recuo: 'O Servo caiu. De volta ao último ponto seguro.', perde: (S, M) => M.esc.e.dead,
+      on: (S, M) => { const tropa = [...M.ajuda('soldado', [[-72, 28], [-68, 28], [-74, 22]]), ...M.ajuda('guardiao', [[-64, 20]])]; M.comboio('coletor', 'lume', [-72, 22], [[-56, 6], [-36, -10], [-44, -40], [-70, -44]], { 1: [['cria', 6]], 2: [['soldado', 3]], 3: [['cria', 7], ['soldado', 2]] }, tropa); }, ok: (S, M) => M.chegou() },
+    { fala: ['duarte', 'Aquele Servo tem provas? Provas de quê? Ah. Daquilo.'], txt: 'A Colônia quer calar a testemunha. Segure a posição.', m: [-70, -44], on: (S, M) => { M.ajuda('incendiario', [[-64, -42], [-66, -50]]); M.ondas([['cria', 9], ['soldado', 5], ['moto', 4]], [[-34, -30], [-40, -66], [-60, -6]], 14, 6); }, limpa: 1 },
+    { fala: ['vesper', 'Eles só queriam ficar em casa. Todos eles. Isso muda o caso.'], txt: 'Um Tanque fecha a saída. Mire nas costas dele.', on: (S, M) => { M.ajuda('granadeiro', [[-66, -46]]); M.cria('tanque', [[-90, -88]]); M.cria('soldado', [[-84, -84], [-94, -82]]); }, limpa: 1 } ] },
+  { nome: 'A sentença', foto: ['atirador', 3], mapa: 2, hora: 'noite', resumo: 'Comando. A Colônia não aceitou o acordo, e a Juíza mudou de ideia.', t: null, base: 1, raca: [3, 0], passos: [
+    { fala: ['aurora', 'Ouvi a gravação. Fui eu que errei. Escrevam isso em algum lugar.'], txt: 'A Colônia veio destruir a prova. Segure a base contra três ataques.', m: B => [B[0] + 23, B[1] - 9], on: (S, M) => { const [x, z] = M.B; S.ore[0] += 500; S.gas[0] += 200; S.add('fabrica', 0, x - 2, z + 22, 1); S.regrid(); M.heroi('bruto', 'aurora', [x + 24, z - 16]); M.heroi('atirador', 'vesper', [x + 18, z - 10]); M.heroi('soldado', 'lume', [x + 20, z - 14]); M.ondas([['cria', 9], ['soldado', 6], ['tanque', 2]], [[x + 60, z - 40], [x + 30, z - 70]], 22, 25); }, limpa: 1 },
+    { fala: ['lume', 'Nona pergunta. Dá para vencer sem apagar ninguém?'], txt: 'Passe por cima dos lagos e destrua as Torres no meio da Geleira.', on: (S, M) => { S.ore[0] += 500; S.gas[0] += 200; M.ajuda('tanque', [[-64, 48]]); M.cria('torre', [[4, 4], [-6, -16]]); M.cria('guardiao', [[0, -4], [6, -4]]); M.cria('soldado', [[8, 0], [2, -10]]); }, limpa: 1 },
+    { fala: ['duarte', 'Está bem, está bem! Derrubem a Central e a gente conversa!'], txt: 'Destrua a Central e encerre o julgamento.', m: (B, C) => C, on: (S, M) => { const [x, z] = M.C; S.ore[0] += 700; S.gas[0] += 300; M.ajuda('bruto', [[-60, 40]]); M.ajuda('granadeiro', [[-56, 46], [-62, 46]]); M.cria('central', [[x, z]]); M.cria('torre', [[x - 14, z + 8], [x - 6, z + 16]]); M.cria('soldado', [[x - 10, z + 12], [x - 12, z + 4], [x - 4, z + 14]]); M.cria('tanque', [[x - 16, z + 14]]); }, limpa: 1 } ] }
+];
+// Uma campanha por facção, com as missões na ordem de jogar. O progresso é salvo pelo índice em MISSOES: missão nova entra sempre no fim da lista de lá.
+const CAMPANHAS = [
+  { nome: 'Os que caíram do céu', txt: 'A Colônia pousou no planeta errado e resolveu ficar.', m: [0, 1, 2, 3, 4, 5, 6, 7, 8, 11] },
+  { nome: 'A pedra acordou', txt: 'Uma Lasca de um dia de idade e uma anciã de mil anos defendem o vulcão.', m: [12, 13, 14, 9, 15, 16] },
+  { nome: 'Nós', txt: 'O Pântano inteiro é um corpo só. Broto ainda não decidiu se concorda.', m: [17, 10, 18, 19, 20, 21] },
+  { nome: 'O julgamento', txt: 'A Auréola veio dar a sentença. Lume veio fazer perguntas.', m: [22, 23, 24, 25, 26, 27] }
 ];
 class Missao {
   constructor(S, i) {
@@ -681,7 +798,7 @@ class Missao {
     S.regrid(); this.avanca(S);
   }
   nasce(S, p) { this.h = S.add(this.def.t, 0, ...p); if (this.def.quem) this.h.quem = this.def.quem; if (this.def.firme) this.h.firme = this.def.firme; this.olha(S); }
-  avanca(S, refaz) { if (!refaz && this.p && this.p.m) this.pos = this.p.m; this.n++; const p = this.def.passos[this.n]; this.p = p && { ...p }; this.alvos = []; this.fila = []; this.novos = []; this.esc = null; this.tp = 0; if (p && p.cheia > 1) S.time = p.cheia; if (p && typeof p.m === 'function') this.p.m = p.m(this.B, this.C); else if (p && p.m && this.def.t) this.p.m = this.vaga(p.m, 1); if (!this.p) { S.over = { win: 0 }; return; } if (this.p.on) this.p.on(S, this);
+  avanca(S, refaz) { if (!refaz && this.p && this.p.m) this.pos = this.p.m; this.n++; const p = this.def.passos[this.n]; this.p = p && { ...p }; this.alvos = []; this.fila = []; this.novos = []; this.esc = null; this.tp = 0; if (p && p.cheia > 1) S.time = p.cheia; if (p && typeof p.m === 'function') this.p.m = p.m(this.B, this.C); else if (p && p.m && this.def.t && !p.solto /* solto: o ponto fica na lava ou na água de propósito */) this.p.m = this.vaga(p.m, 1); if (!this.p) { S.over = { win: 0 }; return; } if (this.p.on) this.p.on(S, this);
     if (this.def.t && this.p.m && this.n > 0) { const [x, z] = this.p.m; S.drop(CAIXA.vida, x + 2.5, z - 2, 1e9); if (DEF[this.def.t].armas) S.drop(CAIXA.mun, x - 2.5, z - 2, 1e9); } /* suprimento nos pontos de passagem */ this.total = this.alvos.length + this.fila.reduce((a, f) => a + f.n, 0); }
   // Falhou no passo (tempo, comboio ou tropa perdida): desfaz o que ele criou e recomeça dali
   refaz(S) {
@@ -758,7 +875,7 @@ function retoma(d) {
     return S;
   } catch (e) { return null; }
 }
-const api = { salva, retoma, PODER, TOQUE, RACAS, TAB, BOMBA, Sim, Bot, Missao, MISSOES, ELENCO, ESCUDO, ARMAS, CAIXA, DEF, VIVOS, trata, TYPES, MAPAS, HALF, driveStep, clamp, fwd,
+const api = { salva, retoma, PODER, TOQUE, RACAS, TAB, BOMBA, Sim, Bot, Missao, MISSOES, CAMPANHAS, ELENCO, ESCUDO, ARMAS, CAIXA, DEF, VIVOS, trata, TYPES, MAPAS, HALF, driveStep, clamp, fwd,
   RIO_CALMO, RIO_CHEIO, RIO_CICLO, RIO_FECHA, RIO_COBRE, rioNivel, rioPerigo, rioLargura };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FV = api;
 })(globalThis);

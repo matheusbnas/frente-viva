@@ -2,7 +2,7 @@
   "name": "frente-viva",
   "version": "0.1.0",
   "private": true,
-  "description": "RTS com controle de unidades em primeira pessoa, no navegador",
+  "description": "Comande o exército e entre em qualquer soldado, direto no navegador, sem instalar.",
   "main": "server.js",
   "scripts": { "start": "node server.js" },
   "engines": { "node": ">=22.13" },

@@ -382,7 +382,9 @@ NOMES = {'0': 'colonia coletor soldado tanque moto caca galgo medico atirador in
 # Elenco das missões: as falas são lidas de public/sim.js (ELENCO e MISSOES), para o texto existir num lugar só.
 ELENCO = {'duarte': ('cadu', .86, 1.04, '0', RADIO), 'bento': ('cadu', .81, 1.02, '0', CASCO), 'jonas': ('faber', .87, 1.02, '0', RADIO), 'rafa': ('cadu', .96, .92, '0', CABINE),
           'lia': ('cadu', 1.26, 1.04, '0', RADIO_F), 'dora': ('faber', 1.3, .92, '0', RADIO_F), 'taina': ('cadu', 1.32, .9, '0', CABINE_F),
-          'brasa': ('cadu', .66, 1.12, '1', None), 'raiz': ('faber', .8, 1.12, '2', None), 'aurora': ('faber', 1.0, 1.12, '3', None)}
+          'brasa': ('cadu', .66, 1.12, '1', None), 'raiz': ('faber', .8, 1.12, '2', None), 'aurora': ('faber', 1.0, 1.12, '3', None),
+          'cisco': ('cadu', .98, .95, '1', None), 'fagulha': ('cadu', .9, .8, '1', None), 'broto': ('cadu', 1.12, .98, '2', None), 'tora': ('cadu', .82, 1.2, '2', None),
+          'lume': ('cadu', 1.2, 1.0, '3', None), 'vesper': ('faber', .84, 1.08, '3', None)}
 
 
 # O cadu aguenta descer até 80 Hz e continuar claro; o faber embola abaixo de 110, e o jonas fica só com o tom.

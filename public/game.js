@@ -2,7 +2,7 @@
    A origem do estado é trocável: LocalNet (simulação no navegador) ou OnlineNet (servidor). */
 {
 'use strict';
-const { salva, retoma, PODER, TOQUE, Sim, Bot, Missao, MISSOES, ELENCO, ARMAS, RACAS, TAB, BOMBA, DEF, VIVOS, trata, TYPES, MAPAS, HALF, driveStep, clamp, RIO_CICLO, RIO_CHEIO, RIO_FECHA, RIO_COBRE, rioNivel, rioLargura } = FV;
+const { salva, retoma, PODER, TOQUE, Sim, Bot, Missao, MISSOES, CAMPANHAS, ELENCO, ARMAS, RACAS, TAB, BOMBA, DEF, VIVOS, trata, TYPES, MAPAS, HALF, driveStep, clamp, RIO_CICLO, RIO_CHEIO, RIO_FECHA, RIO_COBRE, rioNivel, rioLargura } = FV;
 let MAPA = MAPAS[0], { ROCKS, NODES, BASE, LAGOS, LAVA: POCAS, PONTES, RIO, rioPerto } = MAPA, TER = null, nodeMeshes = [], MENU = [0, 0]; // trocados por usaMapa
 const $ = i => document.getElementById(i), ONLINE = document.documentElement.dataset.online === '1';
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -232,7 +232,7 @@ function usaPoder(t) {
 }
 // Os botões são criados uma vez; a contagem só troca o texto, para o clique não se perder
 function pintaPoder(L) {
-  for (const b of $('cmds').querySelectorAll('.pod')) { const G = L.filter(e => e.t === b.dataset.t), n = G.filter(e => !e.pod).length, on = G.filter(e => e.pod < 0), R = PODER[minha()][b.dataset.t].rec, falta = G.length ? Math.min(...G.map(e => Math.max(0, e.pod))) : 0, s = n ? (G.length > 1 ? n + ' de ' + G.length + ' prontos' : 'pronto') : on.length ? 'ligado, ' + Math.max(...on.map(e => -e.pod)) + ' s' : 'volta em ' + falta + ' s';
+  for (const b of $('cmds').querySelectorAll('.pod')) { const G = L.filter(e => e.t === b.dataset.t), n = G.filter(e => !e.pod).length, on = G.filter(e => e.pod < 0), R = PODER[minha()][b.dataset.t].rec, falta = G.length ? Math.min(...G.map(e => Math.max(0, e.pod))) : 0, s = n ? (G.length > 1 ? n + (n > 1 ? ' prontos' : ' pronto') : 'pronto') : on.length ? 'ligado ' + Math.max(...on.map(e => -e.pod)) + ' s' : falta + ' s';
     const x = b.querySelector('small'); if (x.textContent !== s) x.textContent = s; b.classList.toggle('on', on.length > 0); b.setAttribute('aria-disabled', !n); b.lastElementChild.style.width = (n || on.length ? 0 : falta / R * 100) + '%'; }
 }
 function cai(e, v) {
@@ -648,16 +648,24 @@ addEventListener('keyup', ev => { keys[limpaT(ev.code)] = 0; }); addEventListene
 
 // ───────── Missões ─────────
 let feitas = []; try { feitas = JSON.parse(localStorage.getItem('fv-missoes') || '[]'); } catch (e) {}
-const proxima = () => { const i = MISSOES.findIndex((_, i) => !feitas.includes(i)); return i < 0 ? 0 : i; };
+const campDe = i => CAMPANHAS.findIndex(c => c.m.includes(i)), numero = i => CAMPANHAS[campDe(i)].m.indexOf(i) + 1; // o número da missão conta dentro da campanha
+let CAMP = 0; try { CAMP = clamp(+localStorage.getItem('fv-campanha') | 0, 0, CAMPANHAS.length - 1); } catch (e) {}
+function trocaCamp(k) { CAMP = k; try { localStorage.setItem('fv-campanha', k); } catch (e) {} }
+const falta = k => CAMPANHAS[k].m.find(i => !feitas.includes(i)); // próxima missão por fazer, ou undefined
+const proxima = () => falta(CAMP) ?? CAMPANHAS.map((_, k) => falta(k)).find(i => i !== undefined) ?? CAMPANHAS[CAMP].m[0];
 const PROTA = MISSOES.map(m => m.foto ? m.foto : m.quem ? [ELENCO[m.quem].t, ELENCO[m.quem].k] : [m.t || 'tanque', (m.raca || [0])[0]]); // quem aparece no cartão
 function missionList() {
   const pronto = $('play').dataset.ok && fotosOk, n = feitas.filter(i => MISSOES[i]).length, p = proxima();
-  $('miss').innerHTML = MISSOES.map((m, i) => { const [t, k] = PROTA[i], foto = ICON[k + t]; return `<button data-m="${i}" class="${feitas.includes(i) ? 'feita' : ''}" ${pronto ? '' : 'disabled'}><span class="rt" ${foto ? `style="background-image:url(${foto})"` : ''}><i>${feitas.includes(i) ? 'Feita' : i + 1}</i></span><span><b>${m.nome}</b><small>${m.resumo}</small></span></button>`; }).join('');
-  $('feitasn').textContent = `${n} de ${MISSOES.length}`; if (!pronto) return; pintaSalvos(); const c = $('cont'), l = document.createElement('small'), sv = leSalvo('auto'); if (sv) { l.textContent = tituloSalvo(sv) + ', ' + relogio(sv.jogo.time | 0); c.replaceChildren('Continuar partida', l); c.disabled = false; c.dataset.m = 'auto'; $('carga').hidden = true; return; } l.textContent = `${p + 1}. ${MISSOES[p].nome}`; c.replaceChildren(n === MISSOES.length ? 'Jogar de novo' : n ? 'Continuar campanha' : 'Começar campanha', l); c.disabled = false; c.dataset.m = p; $('carga').hidden = true;
+  const C0 = CAMPANHAS[CAMP]; $('camps').innerHTML = CAMPANHAS.map((c, k) => `<button data-c="${k}" aria-pressed="${k === CAMP}" style="--c:${CLUZ[k]}">${RACAS[k].nome}<small>${c.m.filter(i => feitas.includes(i)).length} de ${c.m.length}</small></button>`).join(''); $('campt').innerHTML = `<b>${C0.nome}</b>${C0.txt}`;
+  $('miss').innerHTML = C0.m.map((i, j) => { const m = MISSOES[i], [t, k] = PROTA[i], foto = ICON[k + t]; return `<button data-m="${i}" class="${feitas.includes(i) ? 'feita' : ''}" ${pronto ? '' : 'disabled'}><span class="rt" ${foto ? `style="background-image:url(${foto})"` : ''}><i>${feitas.includes(i) ? 'Feita' : j + 1}</i></span><span>${m.aula ? '<em>Aprenda a jogar</em>' : ''}<b>${m.nome}</b><small>${m.resumo}</small></span></button>`; }).join('');
+  $('feitasn').textContent = `${n} de ${MISSOES.length}`; if (!pronto) return; pintaSalvos(); const c = $('cont'), l = document.createElement('small'), sv = leSalvo('auto'); if (sv) { l.textContent = tituloSalvo(sv) + ', ' + relogio(sv.jogo.time | 0); c.replaceChildren('Continuar partida', l); c.disabled = false; c.dataset.m = 'auto'; $('carga').hidden = true; return; } l.textContent = `${RACAS[campDe(p)].nome} ${numero(p)}. ${MISSOES[p].nome}`; c.replaceChildren(n === MISSOES.length ? 'Jogar de novo' : n ? 'Continuar campanha' : 'Começar campanha', l); c.disabled = false; c.dataset.m = p; $('carga').hidden = true;
 }
+// Retratos da facção da campanha aberta, feitos só quando fazem falta
+function retratosCamp() { const f = [...new Set(CAMPANHAS[CAMP].m.map(i => PROTA[i][1]))].filter(k => !ICON[k + 'soldado']); if (fotosOk && f.length) FVM.modelos(f).then(() => { const g = f.filter(k => !ICON[k + 'soldado']); if (mode !== 'menu' || !g.length) return; portraits(g); resize(); missionList(); }).catch(() => {}); }
 $('miss').onclick = $('cont').onclick = ev => { const b = ev.target.closest('button'); if (b && b.dataset.m) { audio(); b.blur(); if (b.dataset.m === 'auto') return carrega('auto', $('prep')); play(+b.dataset.m); } };
+$('camps').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; trocaCamp(+b.dataset.c); missionList(); retratosCamp(); PALCO.mostra(...PROTA[proxima()]); $('camps').children[CAMP].focus(); };
 $('miss').onpointerover = $('miss').onfocusin = ev => { const b = ev.target.closest('button'); if (b && fotosOk) PALCO.mostra(...PROTA[b.dataset.m]); };
-function play(i, aviso = $('prep')) { prepara(MISSOES[i].raca || [0, 1], MISSOES[i].mapa || 0, () => { aviso.textContent = ''; missionList(); joga(i); }, aviso); }
+function play(i, aviso = $('prep')) { trocaCamp(campDe(i)); prepara(MISSOES[i].raca || [0, 1], MISSOES[i].mapa || 0, () => { aviso.textContent = ''; missionList(); joga(i); }, aviso); }
 function joga(i) { start(new LocalNet(1, false, i)); mood(MISSOES[i].hora === 'noite' ? 1 : 0); tip(''); if (MISSOES[i].t) { try { const p = gl.requestPointerLock(); p && p.catch && p.catch(() => {}); } catch (e) {} } for (const p of MISSOES[i].passos) if (p.fala) carregaVoz('h' + p.fala[0]); }
 // Rádio: um personagem fala no começo do passo, com retrato, texto e voz
 let radioT = 0, avisoN = 0;
@@ -703,14 +711,15 @@ function ui() {
     else { pic = icone(L[0].t, L[0].team); const c = {}; for (const e of L) c[e.t] = (c[e.t] || 0) + 1; info = `<b>${L.length} unidades</b><span>${Object.entries(c).map(([t, n]) => n + '× ' + nome(t, L[0].team)).join(', ')}</span>`; }
     if (own) { const has = t => [...E.values()].some(e => e.team === team && e.t === t && e.st >= 1);
       if (b) { if (b.st >= 1) { cmds = b.D.makes.map((t, i) => { const u = DEF[t].up, rq = DEF[t].req, falta = rq && !has(rq), max = u === 1 ? S.up[t] >= 3 : u === 2 && (b.x2[3] || b.x2[0].length); return btn('train', nome(t, team) + (u === 1 ? ' ' + Math.min(3, S.up[t] + 1) : ''), falta ? 'exige ' + nome(rq, team) : max ? (u === 2 ? (b.x2[3] ? 'pronta' : 'montando') : 'nível máximo') : price(t), tn('op' + (i + 1)), t, falta || max || b.x2[0].length >= 5); }).join(''); if (b.x2[3]) cmds += '<button data-a="bomba" class="nuc"><span>Lançar<small>escolher o alvo</small></span></button>'; cmds += chama(); if (b.x2[0].length) cmds += btn('cancel', 'Cancelar', 'devolve o custo', ''); } else if (!b.x2[2]) cmds = btn('obra', 'Retomar obra', 'chama o ' + nome('coletor', team) + ' mais próximo', ''); }
-      else { cmds = btn('enter', 'Entrar', tx('1ª pessoa ({entrar})'), '') + btn('amove', 'Atacar', tx('área ({atacar})'), '') + btn('stop', 'Parar', tx('({parar})'), '') + (L.some(e => e.t === 'coletor' || e.D.cura) ? btn('trata', L.some(e => e.t === 'coletor') ? 'Consertar' : 'Curar', tx('quem? ({curar})'), '') : '') + chama() + [...new Set(L.map(e => e.t))].filter(t => PODER[minha()][t]).map(t => { const P = PODER[minha()][t]; return `<button data-a="poder" data-t="${t}" class="pic pod" title="${P.txt} Recarga: ${P.rec} s."><img src="${icone(t, team)}" alt=""><span>${P.nome}<small></small></span>${T.poder ? `<kbd>${tn('poder')}</kbd>` : ''}<i></i></button>`; }).join('');
+      else { cmds = btn('enter', 'Entrar', tx('1ª pessoa ({entrar})'), '') + btn('amove', 'Atacar', tx('área ({atacar})'), '') + btn('stop', 'Parar', tx('({parar})'), '') + (L.some(e => e.t === 'coletor' || e.D.cura) ? btn('trata', L.some(e => e.t === 'coletor') ? 'Consertar' : 'Curar', tx('quem? ({curar})'), '') : '') + chama() + (q => q.length > 3 ? `<div class="pods">${q.join('')}</div>` : q.join(''))([...new Set(L.map(e => e.t))].filter(t => PODER[minha()][t]).map(t => { const P = PODER[minha()][t]; return `<button data-a="poder" data-t="${t}" class="pod" title="${P.txt} Recarga: ${P.rec} s."><img src="${icone(t, team)}" alt=""><span>${P.nome}<small></small></span>${T.poder ? `<kbd>${tn('poder')}</kbd>` : ''}<i></i></button>`; }));
         if (L.every(e => e.t === 'coletor')) cmds += ['quartel', 'fabrica', 'hangar', 'torre', 'central', 'silo'].map((t, i) => { const r = DEF[t].req, ok = !r || has(r); return btn('build', nome(t, team), ok ? price(t) : 'exige ' + nome(r, team), tn('op' + (i + 1)), t, !ok); }).join(''); }
     }
   }
   if (info + cmds !== cardKey) { cardKey = info + cmds; $('info').innerHTML = info; $('pic').hidden = !pic; if (pic) $('pic').src = pic; if ($('cmds').dataset.c !== cmds) { $('cmds').innerHTML = cmds; $('cmds').dataset.c = cmds; } } if (own && !b) pintaPoder(L);
 }
-function finish(win, st) { apagaSalvo('auto'); if (!(net.missao >= 0)) setTimeout(() => falaChefe(win ? 'l' : 'w'), 900); if (fp) leave(); $('end').hidden = false; const mi = net.missao; $('endt').textContent = mi >= 0 ? 'Missão concluída' : win ? 'Vitória' : 'Derrota'; if (mi >= 0 && win) { if (!feitas.includes(mi)) feitas.push(mi); if (logado) api('missao', { missao: mi, segundos: Math.round(S.t) || 1 }).catch(() => {}); try { localStorage.setItem('fv-missoes', JSON.stringify(feitas)); } catch (e) {} missionList(); } $('prox').hidden = !(mi >= 0 && mi < MISSOES.length - 1); $('ends').textContent = st ? `${st[team].k} inimigos destruídos, ${st[team].l} perdas` : ''; if (ONLINE) me(); }
-$('prox').onclick = () => play(net.missao + 1, $('ends'));
+const depois = i => CAMPANHAS[campDe(i)].m[numero(i)] ?? -1; // missão seguinte da mesma campanha
+function finish(win, st) { apagaSalvo('auto'); if (!(net.missao >= 0)) setTimeout(() => falaChefe(win ? 'l' : 'w'), 900); if (fp) leave(); $('end').hidden = false; const mi = net.missao; $('endt').textContent = mi >= 0 ? 'Missão concluída' : win ? 'Vitória' : 'Derrota'; if (mi >= 0 && win) { if (!feitas.includes(mi)) feitas.push(mi); if (logado) api('missao', { missao: mi, segundos: Math.round(S.t) || 1 }).catch(() => {}); try { localStorage.setItem('fv-missoes', JSON.stringify(feitas)); } catch (e) {} missionList(); } $('prox').hidden = !(mi >= 0 && depois(mi) >= 0); if (mi >= 0 && depois(mi) < 0) $('endt').textContent = 'Campanha concluída'; $('ends').textContent = st ? `${st[team].k} inimigos destruídos, ${st[team].l} perdas` : ''; if (ONLINE) me(); }
+$('prox').onclick = () => play(depois(net.missao), $('ends'));
 $('again').onclick = () => { if (fp) leave(); start(new LocalNet(1, true)); missionList(); if (ONLINE) me(); };
 $('quit').onclick = () => { $('quit').blur(); pausa(); };
 $('snd').onclick = () => { muted = !muted; if (muted) { calaVoz(); calaIni(); } $('snd').textContent = 'Som: ' + (muted ? 'desligado' : 'ligado'); $('snd').blur(); };
@@ -726,7 +735,7 @@ function abre(sec) {
   SEC = SEC === sec ? '' : sec; for (const b of $('nav').querySelectorAll('[data-sec]')) { b.setAttribute('aria-expanded', b.dataset.sec === SEC); $('s-' + b.dataset.sec).hidden = b.dataset.sec !== SEC; }
   if (SEC === 'salvos') { certeza = ''; pintaSalvos(); } if (SEC !== 'opcoes' && capt) { capt = ''; pintaTeclas(); }
   if (SEC === 'tropas') pintaGente(); else if (SEC === 'campanha' && fotosOk) PALCO.mostra(...PROTA[proxima()]); else PALCO.tropa(FAC[0]);
-  if (SEC === 'campanha' && fotosOk) { const f = [...new Set(PROTA.map(p => p[1]))].filter(k => !ICON[k + 'soldado']); if (f.length) FVM.modelos(f).then(() => { const g = f.filter(k => !ICON[k + 'soldado']); if (mode !== 'menu' || !g.length) return; portraits(g); resize(); missionList(); }).catch(() => {}); }
+  if (SEC === 'campanha') retratosCamp();
 }
 $('nav').onclick = ev => { const b = ev.target.closest('[data-sec]'); if (b) abre(b.dataset.sec); };
 addEventListener('keydown', ev => { if (mode === 'menu' && ev.key === 'Escape' && SEC) { const b = $('nav').querySelector(`[data-sec=${SEC}]`); abre(SEC); b.focus(); } });
@@ -790,7 +799,7 @@ function carrega(v, aviso) {
   const d = leSalvo(v); if (!d) return; const jogo = retoma(d.jogo); if (!jogo) { aviso.textContent = 'Este jogo salvo é de uma versão antiga e não abre mais.'; return; } audio();
   prepara(jogo.raca, d.jogo.mapa, () => { aviso.textContent = ''; const mi = jogo.missao ? jogo.missao.i : -1; start(new LocalNet(1, false, mi, jogo.raca, d.jogo.mapa, jogo)); if (mi >= 0) mood(MISSOES[mi].hora === 'noite' ? 1 : 0); if (d.C) C = { x: +d.C.x || 0, z: +d.C.z || 0, h: clamp(+d.C.h || 44, 16, 78) }; groups = d.grupos || {}; for (const f of Array.isArray(d.corpos) ? d.corpos : []) if (DEF[f[0]] && RACAS[f[1]]) deita(f); if (mi >= 0) for (const p of MISSOES[mi].passos) if (p.fala) carregaVoz('h' + p.fala[0]); tip('Jogo retomado', 2.5); }, aviso);
 }
-const tituloSalvo = d => d.missao >= 0 ? `${d.missao + 1}. ${MISSOES[d.missao].nome}` : `${RACAS[d.jogo.raca[0]].nome} contra ${RACAS[d.jogo.raca[1]].nome}`;
+const tituloSalvo = d => d.missao >= 0 ? `${RACAS[campDe(d.missao)].nome} ${numero(d.missao)}. ${MISSOES[d.missao].nome}` : `${RACAS[d.jogo.raca[0]].nome} contra ${RACAS[d.jogo.raca[1]].nome}`;
 const detalheSalvo = d => [d.missao >= 0 ? `Objetivo ${d.jogo.missao.n + 1} de ${MISSOES[d.missao].passos.length}` : `${MAPAS[d.jogo.mapa].nome}, ${['fácil', 'normal', 'difícil'][d.nivel] || ''}`, relogio(d.jogo.time | 0), new Date(d.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })].join(' · ');
 let certeza = '';
 function pintaSalvos(aviso = '') {

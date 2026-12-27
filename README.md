@@ -1,6 +1,8 @@
 # Frente Viva
 
-RTS no navegador em que você pode assumir qualquer unidade em primeira pessoa. Tem quatro facções, uma campanha de doze missões com personagens e falas, partidas contra o bot e online 1x1 com conta e senha.
+**Comande o exército e entre em qualquer soldado, direto no navegador, sem instalar.**
+
+RTS no navegador em que você pode assumir qualquer unidade em primeira pessoa. Tem quatro facções, uma campanha para cada uma, com 28 missões, personagens e falas, partidas contra o bot e online 1x1 com conta e senha.
 
 ## Facções
 
@@ -9,13 +11,29 @@ Escolha a sua e a do inimigo no menu, em "Batalha contra o bot". Todas têm as m
 | Facção | Estilo |
 |---|---|
 | **Colônia** | Humanos. Equilibrada, com armas e máquinas. |
-| **Basalto** | Pedra viva. Aguenta a lava. |
-| **Micélio** | Enxame de fungos. Barato, rápido e frágil. Recupera vida fora de combate e treina Larvins de três em três. |
-| **Auréola** | Porcelana e luz. Unidades caras, com escudo (barra rosa) que volta sozinho depois de um tempo sem levar dano. |
+| **Basalto** | Pedra viva. Anda na lava e se cura nela. |
+| **Micélio** | Enxame de fungos. Barato, rápido e frágil. Recupera vida fora de combate, nada em rio e lago e treina Larvins de três em três. |
+| **Auréola** | Porcelana e luz. Unidades caras, com escudo (barra rosa) que volta sozinho depois de um tempo sem levar dano. Flutua sobre a água. |
+
+### Cada criatura no seu terreno
+
+| Quem | Lava | Lago e rio | Enchente |
+|---|---|---|---|
+| Colônia | Queima | Dá a volta no lago; o rio atrasa | Afoga |
+| Basalto | Atravessa, se cura e sobrevive à erupção | Como a Colônia | Afoga |
+| Micélio | Queima | Atravessa sem atraso e se cura | Sobrevive |
+| Auréola | Queima | Passa por cima sem atraso | Afoga |
+| Incendiário de qualquer facção | Atravessa sem queimar | Como a facção dele | Como a facção dele |
+
+As rotas da tropa e do bot já levam isso em conta. No código, são os bits `FOGO`, `AGUA` e `CHEIA`, em `public/sim.js`.
 
 No online, a partida continua sendo Colônia contra Basalto.
 
-## Campanha
+## Campanhas
+
+Há uma por facção, no menu "Campanha". As missões marcadas com "Aprenda a jogar" ensinam a lutar por dentro da unidade e a comandar a base daquela facção.
+
+### Colônia: Os que caíram do céu
 
 | Missão | Você é | Mapa | O que tem de diferente |
 |---|---|---|---|
@@ -28,9 +46,41 @@ No online, a partida continua sendo Colônia contra Basalto.
 | 7. Asas sobre o Pântano | Tainá, Caça | Pântano | Voo, resgate e alvo com tempo |
 | 8. Corrida na Caldeira | Rafa, Moto | Caldeira | Atravessar antes da erupção |
 | 9. Toda porta é opcional | Dora, Granadeira | Vale do Rio | Demolir torres de longe |
-| 10. A montanha se levanta | Brasa-Velha, Bruto | Caldeira | Jogar com o Basalto contra a Colônia |
-| 11. Nós, o Pântano | Comando do Micélio | Pântano | Exército barato em bando |
-| 12. Última fronteira | Comando | Geleira | O elenco todo contra a Juíza |
+| 10. Última fronteira | Comando | Geleira | O elenco todo contra a Juíza |
+
+### Basalto: A pedra acordou
+
+| Missão | Você é | Mapa | O que tem de diferente |
+|---|---|---|---|
+| 1. Uma lasca se solta | Cisco, Lasca | Caldeira | Aprender o Basalto e andar na lava |
+| 2. A montanha faz conta | Comando | Caldeira | Aprender a comandar e atacar pelo rio de lava |
+| 3. Fogo no jardim | Cisco, Fornalha | Pântano | Queimar o enxame do Micélio |
+| 4. A montanha se levanta | Brasa-Velha, Bruto | Caldeira | Força bruta contra a Colônia |
+| 5. Roda de fogo | Fagulha, Rastro | Caldeira | Correr por dentro da erupção |
+| 6. O berço da lava | Comando | Caldeira | Defender o vulcão da Auréola |
+
+### Micélio: Nós
+
+| Missão | Você é | Mapa | O que tem de diferente |
+|---|---|---|---|
+| 1. Um esporo ao vento | Broto, Esporo | Pântano | Aprender o Micélio e nadar |
+| 2. Nós, o Pântano | Comando | Pântano | Aprender a comandar o enxame |
+| 3. Três silêncios | Broto, Ferrão | Geleira | Tiro de longe contra a Auréola |
+| 4. A cheia é nossa | Tora, Tronco | Pântano | Atravessar o rio durante a enchente |
+| 5. Esporo na engrenagem | Broto, Trufa | Vale do Rio | Demolir a Colônia |
+| 6. Raiz funda | Comando | Pântano | Fim da guerra com o Basalto |
+
+### Auréola: O julgamento
+
+| Missão | Você é | Mapa | O que tem de diferente |
+|---|---|---|---|
+| 1. Primeira luz | Lume, Vigília | Geleira | Aprender a Auréola, o escudo e o voo sobre lagos |
+| 2. O tribunal desce | Comando | Vale do Rio | Aprender a comandar poucos e caros |
+| 3. Prova de fogo | Vésper, Pilar | Caldeira | Canhão contra o Basalto |
+| 4. O olho do céu | Lume, Véu | Pântano | Voo e resgate |
+| 5. A testemunha | Vésper, Olhar | Vale do Rio | Escolta de uma prova |
+| 6. A sentença | Comando | Geleira | A Juíza muda de ideia |
+
 
 - **Rádio:** os personagens falam no começo de cada objetivo, com retrato, texto e voz.
 - **Recomeço:** se o tempo acabar, ou se o comboio ou a tropa protegida cair, só aquele objetivo recomeça.
@@ -77,6 +127,27 @@ Para quem mexe no código: `salva(S)` e `retoma(d)`, em `public/sim.js`, transfo
 - **Conserto:** o Coletor conserta tanques, motos, caças, outros Coletores e prédios. Selecione um Coletor e clique com o direito na máquina avariada, ou aperte R e escolha. Com a máquina selecionada, T chama o Coletor mais próximo. O conserto completo custa 25% do minério da peça; depois dele, o Coletor volta a coletar.
 - **Médico:** treinado no Quartel por 75 de minério (no Basalto, é o Âmbar). Cura sozinho a tropa a pé que estiver por perto, de graça, e não ataca. Em primeira pessoa, aponte para o aliado ferido e segure o botão.
 
+## Poderes
+
+Cada tropa tem um poder. Selecione e clique no botão dela, ou aperte G para ligar o de todas as selecionadas; dentro da unidade, G também vale. Não custa nada, só tempo de recarga. A tecla muda em "Controles e opções". Quem está com o poder ligado tem um anel no chão, e o bot também usa os dele.
+
+| Tropa | Colônia | Basalto | Micélio | Auréola | O que faz | Recarga |
+|---|---|---|---|---|---|---|
+| Coletor | Turbina | Broca em brasa | Fome de raiz | Mãos de luz | Anda mais rápido e colhe e conserta em dobro. | 32 s |
+| Soldado | Adrenalina | Sangue de lava | Febre de esporos | Salva solar | Corre mais e atira mais rápido. | 24 s |
+| Tanque | Tiro de cerco | Coração de magma | Cuspe gigante | Lança da aurora | Os dois próximos tiros vão mais longe e doem quase o dobro. Anda devagar. | 28 s |
+| Moto | Nitro | Pedra que rola | Salto longo | Cauda de cometa | Dispara na velocidade e fica mais difícil de ferir. | 18 s |
+| Caça | Rajada dupla | Chuva de cinza | Nuvem de ferrões | Véu cortante | Atira quase duas vezes mais rápido. | 22 s |
+| Galgo | Instinto de caça | Estilhaço vivo | Frenesi | Centelha acesa | Corre mais e morde mais forte. | 20 s |
+| Bruto | Pisão de aço | Terremoto | Raiz que treme | Sentença | Bate no chão: fere e deixa lentos os inimigos em volta. | 20 s |
+| Médico | Kit de emergência | Calor da terra | Banho de seiva | Bênção | Cura na hora 30% da vida da tropa a pé em volta. | 30 s |
+| Atirador | Tiro certeiro | Ponta de obsidiana | Ferrão venenoso | Olho do sol | O próximo tiro vai mais longe e vale mais que o dobro. | 26 s |
+| Incendiário | Jato máximo | Boca de fornalha | Vômito ácido | Clarão | O jato alcança mais longe e queima mais. | 22 s |
+| Guardião | Posição firme | Pele de granito | Casca grossa | Égide total | Segura 60% do dano que vem de qualquer lado. Anda devagar. | 28 s |
+| Granadeiro | Chuva de granadas | Erupção | Trufas em série | Estrela partida | Lança granadas em série, com explosão maior. | 26 s |
+
+Cada facção tem um toque próprio, que vale enquanto o poder dura: na Colônia ele dura 25% mais, o Basalto sofre 20% menos dano, o Micélio recupera 4% da vida por segundo e a Auréola recebe 30% do escudo de volta na hora. Os números ficam em `PODER0` e `TOQUE`, em `public/sim.js`.
+
 ## Campo de batalha
 
 Quem cai fica no chão até o fim da partida: soldados, criaturas, tanques e outros veículos, caças derrubados e ruínas de prédios, escuros e com as luzes apagadas. Eles entram no jogo salvo e não atrapalham a passagem. Construir em cima limpa o terreno. Quem cai no rio ou na lava some. Para não pesar, os mais antigos saem depois de 120, 250 ou 400 caídos, conforme a qualidade gráfica. Inimigo que morre fora da sua visão não aparece.
@@ -96,18 +167,18 @@ Escolha no menu, em "Batalha contra o bot". No online vale o mapa de quem criou 
 | Mapa | O que muda |
 |---|---|
 | **Vale do Rio** | Deserto, com o rio que enche e inunda a várzea. |
-| **Caldeira** | O rio é de lava: só se atravessa pelas pontes, e a erupção cobre todas e destrói quem estiver nelas ou na margem. |
+| **Caldeira** | O rio é de lava: só o Basalto e os Incendiários atravessam fora das pontes. A erupção cobre todas e destrói quem não é do fogo. |
 | **Geleira** | Neve e lagos congelados, sem rio no meio. |
 | **Pântano** | Lama, musgo e rio que inunda. |
 
 Cada mapa tem 260 por 260 metros. As bases ficam em cantos opostos, e cada lado tem duas expansões de minério e gás.
 
-- **Rio:** corta o mapa na diagonal, entre as duas bases. Raso, ele só atrasa quem atravessa. A cada 3 min 20 s ele enche, inunda a várzea (cerca de 19 metros para cada lado) e passa por cima das pontes. Quem estiver ali no chão morre, de qualquer facção; só o caça passa.
+- **Rio:** corta o mapa na diagonal, entre as duas bases. Raso, ele só atrasa quem atravessa. A cada 3 min 20 s ele enche, inunda a várzea (cerca de 19 metros para cada lado) e passa por cima das pontes. Quem estiver ali no chão morre; só escapam o caça e o Micélio.
   - Ao tocar a sirene, restam 10 segundos para terminar de cruzar as pontes. Depois elas fecham, e a água as cobre uns 10 segundos mais tarde.
   - As tropas saem sozinhas do leito e das pontes. Quem tem ordem de atravessar espera na margem e segue quando a água baixa. Quem estiver trocando tiro no leito fica e corre o risco, e a unidade que você pilota só sai se você sair.
-  - A barra de cima mostra quanto falta. Nas missões o rio fica calmo, menos na Corrida na Caldeira.
-- **Lagos:** ninguém atravessa a pé, mas o caça passa por cima.
-- **Lava:** queima quem pisa. O Basalto aguenta bem mais que a Colônia, menos na erupção da Caldeira, que destrói qualquer um. Não dá para construir perto da lava nem no leito do rio.
+  - A barra de cima mostra quanto falta. Nas missões o rio fica calmo, menos em Corrida na Caldeira, Roda de fogo e A cheia é nossa.
+- **Lagos:** o Micélio nada, a Auréola flutua e o caça passa por cima. Os outros dão a volta.
+- **Lava:** queima quem pisa, menos o Basalto e os Incendiários, que aguentam até a erupção da Caldeira. Não dá para construir perto da lava nem no leito do rio.
 
 ## Rodar no seu computador
 
@@ -154,7 +225,7 @@ SQLite, num arquivo só (`frente-viva.db`, ou o caminho da variável `DB`). Não
 
 | Arquivo | Função |
 |---|---|
-| `public/sim.js` | Regras, armas (`ARMAS`), caixas de suprimento (`CAIXA`), unidades (`DEF`), facções (`RACAS`), bomba (`BOMBA`), bot, missões (`MISSOES`) e personagens (`ELENCO`). Roda no servidor e no navegador. |
+| `public/sim.js` | Regras, armas (`ARMAS`), caixas de suprimento (`CAIXA`), unidades (`DEF`), facções (`RACAS`), bomba (`BOMBA`), bot, missões (`MISSOES`), campanhas (`CAMPANHAS`) e personagens (`ELENCO`). Roda no servidor e no navegador. |
 | `public/mapa.js` | Cenário de cada mapa: chão, lava, água, gelo, plantas e pedras. |
 | `public/terreno.js` | Relevo dos mapas: C compilado para WebAssembly. Gerado, não edite. |
 | `public/modelos.js` | Carrega os modelos prontos de `public/a/modelos0.bin` a `modelos3.bin`, um por facção. |
@@ -163,6 +234,7 @@ SQLite, num arquivo só (`frente-viva.db`, ou o caminho da variável `DB`). Não
 | `modelos/` | Esculturas das unidades e prédios em código: `escultura.js` (ferramenta), `maquinas.js`, `tropa.js` e `facoes.js`. O navegador não lê esta pasta. |
 | `ferramentas/terreno.c` | Erosão, sombra de contato e luz da lava. |
 | `ferramentas/assa.js` | Refina as esculturas e grava os arquivos `.bin`. |
+| `ferramentas/rostos.py` | Molda os rostos da Colônia a partir da malha base do MakeHuman (domínio público, CC0) e grava `modelos/rostos.bin`. |
 | `public/game.js` | Câmera, primeira pessoa, efeitos, som e interface. |
 | `public/a/` | Texturas, sons e vozes (`voz/`). |
 | `public/vozes.js` | Índice das falas, gerado por `ferramentas/vozes.py`, onde ficam os textos e timbres. Os efeitos de monstro estão em `ferramentas/criaturas.py`. |
@@ -178,12 +250,13 @@ O jogo já vem com os arquivos gerados. Só refaça se mexer na origem:
 
 ## Criar uma missão
 
-Acrescente um item no fim de `MISSOES`, em `public/sim.js`. Não mude a ordem: o progresso salvo usa a posição na lista. Cada passo aceita:
+Acrescente um item no fim de `MISSOES`, em `public/sim.js`. Não mude a ordem: o progresso salvo usa a posição na lista. Depois ponha o número dela em `CAMPANHAS`, na ordem de jogar; `aula: 1` marca a missão como "Aprenda a jogar". Cada passo aceita:
 
 | Campo | Para que serve |
 |---|---|
 | `txt`, `fala` | Objetivo e fala do rádio: `[quem, texto]`, com alguém de `ELENCO`. |
 | `m`, `raio` | Sinalizador no mapa e distância para contar como chegada. |
+| `solto` | Deixa o sinalizador dentro da lava ou da água; sem ele, o ponto vai para o chão livre mais perto. |
 | `on` | O que acontece no começo: `M.cria` (inimigos), `M.ajuda` (aliados), `M.heroi`, `M.ondas`, `M.comboio`. |
 | `limpa` ou `ok` | Quando termina: todos os inimigos caíram, ou a sua própria condição. |
 | `tempo`, `perde`, `recuo` | Limite em segundos, condição de derrota e aviso ao recomeçar o objetivo. |
@@ -193,7 +266,7 @@ Depois de mudar falas, gere as vozes: `python ferramentas/vozes.py PASTA_DOS_MOD
 
 ## Créditos
 
-Texturas: ambientCG (Ground054, Ground103, Rock058, Concrete047A, Metal063, Metal055A, Snow014, Ice003, Ground068, Ground106, Lava001), CC0. Sons de disparo: The Free Firearm Sound Library, CC0. Vozes: sintetizadas com Piper, modelos pt_BR faber e cadu (dados CC0), com textos originais. Motor 3D: Three.js, MIT. Os arquivos CC0 foram obtidos pelo repositório petroulacl/fps-asset-kit.
+Texturas: ambientCG (Ground054, Ground103, Rock058, Concrete047A, Metal063, Metal055A, Snow014, Ice003, Ground068, Ground106, Lava001), CC0. Sons de disparo: The Free Firearm Sound Library, CC0. Vozes: sintetizadas com Piper, modelos pt_BR faber e cadu (dados CC0), com textos originais. Rostos: malha base e formas do MakeHuman, CC0. Motor 3D: Three.js, MIT. Os arquivos CC0 foram obtidos pelo repositório petroulacl/fps-asset-kit.
 
 ## Antes de abrir ao público
 
