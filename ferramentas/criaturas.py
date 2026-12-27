@@ -100,14 +100,16 @@ def basalto(fala, tom, r, altura):
     return soma_ecos(clareia(y), [(.041, .22), (.083, .14)])
 
 
-def aureola(fala, tom, r, altura):
+def aureola(fala, tom, r, altura, garganta=1):  # garganta < 1: voz mais grossa
+    fala = altura(fala, garganta)
     n, t = len(fala), np.arange(len(fala)) / TAXA
     coro = sum(g * np.sin(6.283 * 140 * tom * k * t + .6 * np.sin(6.283 * 4.5 * t + k)) for k, g in ((1, 1), (1.5, .8), (2, .8), (3, .7), (4, .6), (6, .5), (8, .45), (12, .4), (16, .3), (24, .25)))
     y = mistura(fala, [(altura(fala, .9 * tom ** .3), 1), (altura(fala, .64 * tom ** .3), .35), (altura(fala, 1.3), .22), (molda(fala, coro + r.normal(0, .2, n), 1), .35)])
     return soma_ecos(clareia(y), [(.031, .3), (.12, .2), (.21, .15), (.34, .1), (.5, .06)])
 
 
-def micelio(fala, tom, r, altura):
+def micelio(fala, tom, r, altura, garganta=1):
+    fala = altura(fala, garganta)
     n = len(fala)
     meio = altura(fala, .8 * tom ** .7)
     sopro = molda(meio, r.normal(0, 1, n), 1)

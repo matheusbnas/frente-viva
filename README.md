@@ -1,10 +1,10 @@
 # Frente Viva
 
-RTS no navegador em que você pode assumir qualquer unidade em primeira pessoa. Tem quatro facções, cinco missões, partidas contra o bot e online 1x1 com conta e senha.
+RTS no navegador em que você pode assumir qualquer unidade em primeira pessoa. Tem quatro facções, uma campanha de doze missões com personagens e falas, partidas contra o bot e online 1x1 com conta e senha.
 
 ## Facções
 
-Escolha a sua e a do inimigo no menu, antes de "Jogar contra o bot". Todas têm as mesmas funções de tropa e de prédio, com nomes, vozes, modelos e números próprios.
+Escolha a sua e a do inimigo no menu, em "Batalha contra o bot". Todas têm as mesmas funções de tropa e de prédio, com nomes, vozes, modelos e números próprios.
 
 | Facção | Estilo |
 |---|---|
@@ -15,7 +15,31 @@ Escolha a sua e a do inimigo no menu, antes de "Jogar contra o bot". Todas têm 
 
 No online, a partida continua sendo Colônia contra Basalto.
 
-## Atirador, Incendiário e bomba atômica
+## Campanha
+
+| Missão | Você é | Mapa | O que tem de diferente |
+|---|---|---|---|
+| 1. Pouso de emergência | Soldado | Vale do Rio | Aprender a lutar em primeira pessoa |
+| 2. Casco e torre | Tanque | Vale do Rio | Blindados e torres |
+| 3. Linha de suprimento | Comando | Vale do Rio | Montar a base |
+| 4. Esporos ao anoitecer | Lia, Atiradora | Vale do Rio | Tiro de longe contra o Micélio |
+| 5. Alvorada | Comando | Vale do Rio | Bomba atômica |
+| 6. Comboio no gelo | Bento, Guardião | Geleira | Escolta |
+| 7. Asas sobre o Pântano | Tainá, Caça | Pântano | Voo, resgate e alvo com tempo |
+| 8. Corrida na Caldeira | Rafa, Moto | Caldeira | Atravessar antes da erupção |
+| 9. Toda porta é opcional | Dora, Granadeira | Vale do Rio | Demolir torres de longe |
+| 10. A montanha se levanta | Brasa-Velha, Bruto | Caldeira | Jogar com o Basalto contra a Colônia |
+| 11. Nós, o Pântano | Comando do Micélio | Pântano | Exército barato em bando |
+| 12. Última fronteira | Comando | Geleira | O elenco todo contra a Juíza |
+
+- **Rádio:** os personagens falam no começo de cada objetivo, com retrato, texto e voz.
+- **Recomeço:** se o tempo acabar, ou se o comboio ou a tropa protegida cair, só aquele objetivo recomeça.
+- **Personagens:** no menu, mostra o elenco e todas as unidades em 3D, com os números de cada uma.
+
+## Guardião, Granadeiro, Atirador, Incendiário e bomba atômica
+
+- **Guardião:** Quartel. O escudo corta 55% do dano que vem de frente. Usa escopeta e perde para quem dá a volta.
+- **Granadeiro:** Fábrica. Granadas que explodem em área, com alcance maior que o das torres e dano extra contra prédios. Não acerta o caça.
 
 - **Atirador:** Quartel, depois de ter a Fábrica. Tem o maior alcance a pé e pouca vida. Em primeira pessoa usa a Agulha com luneta; tiro na cabeça vale por dois.
 - **Incendiário:** Quartel. Lança-chamas de curto alcance, bom contra enxames. Não acerta o caça.
@@ -31,11 +55,21 @@ Selecione uma unidade e aperte E para entrar nela. Dentro da unidade:
 - **R** recarrega usando a munição de reserva. O Fuzil nunca acaba. Escopeta, Agulha e Morteiro se repõem em caixas amarelas ou ao chegar perto da Central ou do Quartel. Caixas verdes são kits médicos.
 - As caixas caem de unidades destruídas enquanto alguém luta em primeira ou terceira pessoa, e nas missões elas ficam nos pontos de passagem.
 - **Moto:** a Fábrica treina motos rápidas e baratas, só com minério. Pilotando, W acelera, S freia, Shift dá turbo e o mouse guia e mira. Na Colônia é uma moto blindada; no Basalto é o Rastro, um monociclo de pedra e lava.
-- Em "Controles", no menu, dá para inverter o eixo vertical do mouse e ajustar a sensibilidade.
 
 **Som de dentro da unidade:** ao assumir, atacar, abater ou perder um aliado, a unidade e a tropa em volta falam. Tanque, moto, caça e Coletor têm motor próprio, e os passos de quem está perto também se ouvem.
 
 **Se você cair numa missão:** a volta acontece em 3 segundos num ponto livre a pelo menos 34 metros do inimigo, com 4 segundos de proteção. Os ataques seguintes chegam andando, e o objetivo mostra quanto falta para a próxima onda.
+
+## Pausar, salvar e mudar as teclas
+
+- **Pausar:** tecla P, botão "Pausar" ou Esc sem nada selecionado. A partida para, menos no online.
+- **Salvar:** na pausa, "Salvar ou carregar" tem três espaços. O jogo também grava sozinho a cada 30 segundos, ao sair e ao fechar a página. O botão principal do menu continua dessa gravação automática, que é apagada quando a partida termina.
+- **Onde fica:** os jogos salvos ficam só no navegador, mesmo com conta. Partidas online não são salvas.
+- **Teclas:** em "Controles e opções", no menu ou na pausa, clique numa ação e aperte a tecla nova. Se ela já tiver dono, as duas ações trocam de tecla. Os textos do jogo mostram as teclas que você escolheu. Este arquivo cita as originais.
+- **Outras opções:** volume, gráfico, sensibilidade, eixo vertical do mouse e câmera na borda da tela.
+- Com conta, as teclas e as opções acompanham você em outro computador, menos o gráfico.
+
+Para quem mexe no código: `salva(S)` e `retoma(d)`, em `public/sim.js`, transformam a partida em JSON e de volta. Se uma mudança deixar os jogos antigos sem sentido, aumente `SALVO`. Nos textos das missões, escreva `{entrar}` ou `{correr}` em vez da tecla; os nomes estão em `ACOES`, em `public/game.js`.
 
 ## Grupos, conserto e cura
 
@@ -53,7 +87,7 @@ Selecione uma unidade e aperte E para entrar nela. Dentro da unidade:
 
 ## Mapas
 
-Escolha no menu, antes de "Jogar contra o bot". No online vale o mapa de quem criou a sala. As missões se passam sempre no Vale do Rio.
+Escolha no menu, em "Batalha contra o bot". No online vale o mapa de quem criou a sala. Cada missão tem o próprio mapa.
 
 | Mapa | O que muda |
 |---|---|
@@ -67,7 +101,7 @@ Cada mapa tem 260 por 260 metros. As bases ficam em cantos opostos, e cada lado 
 - **Rio:** corta o mapa na diagonal, entre as duas bases. Raso, ele só atrasa quem atravessa. A cada 3 min 20 s ele enche, inunda a várzea (cerca de 19 metros para cada lado) e passa por cima das pontes. Quem estiver ali no chão morre, de qualquer facção; só o caça passa.
   - Ao tocar a sirene, restam 10 segundos para terminar de cruzar as pontes. Depois elas fecham, e a água as cobre uns 10 segundos mais tarde.
   - As tropas saem sozinhas do leito e das pontes. Quem tem ordem de atravessar espera na margem e segue quando a água baixa. Quem estiver trocando tiro no leito fica e corre o risco, e a unidade que você pilota só sai se você sair.
-  - A barra de cima mostra quanto falta. Nas missões o rio fica calmo.
+  - A barra de cima mostra quanto falta. Nas missões o rio fica calmo, menos na Corrida na Caldeira.
 - **Lagos:** ninguém atravessa a pé, mas o caça passa por cima.
 - **Lava:** queima quem pisa. O Basalto aguenta bem mais que a Colônia, menos na erupção da Caldeira, que destrói qualquer um. Não dá para construir perto da lava nem no leito do rio.
 
@@ -116,7 +150,7 @@ SQLite, num arquivo só (`frente-viva.db`, ou o caminho da variável `DB`). Não
 
 | Arquivo | Função |
 |---|---|
-| `public/sim.js` | Regras, armas (`ARMAS`), caixas de suprimento (`CAIXA`), unidades (`DEF`), facções (`RACAS`), bomba (`BOMBA`), bot e missões (`MISSOES`). Roda no servidor e no navegador. |
+| `public/sim.js` | Regras, armas (`ARMAS`), caixas de suprimento (`CAIXA`), unidades (`DEF`), facções (`RACAS`), bomba (`BOMBA`), bot, missões (`MISSOES`) e personagens (`ELENCO`). Roda no servidor e no navegador. |
 | `public/mapa.js` | Cenário de cada mapa: chão, lava, água, gelo, plantas e pedras. |
 | `public/terreno.js` | Relevo dos mapas: C compilado para WebAssembly. Gerado, não edite. |
 | `public/modelos.js` | Carrega os modelos prontos de `public/a/modelos0.bin` a `modelos3.bin`, um por facção. |
@@ -137,6 +171,21 @@ O jogo já vem com os arquivos gerados. Só refaça se mexer na origem:
 
 - **Modelos** (pasta `modelos/`): `npm install --no-save meshoptimizer` e depois `node ferramentas/assa.js`. Leva uns três minutos e usa vários núcleos. Para uma facção só, passe o número dela, de 0 a 3.
 - **Relevo** (`ferramentas/terreno.c`): `pip install ziglang` e depois `python ferramentas/terreno.py`.
+
+## Criar uma missão
+
+Acrescente um item no fim de `MISSOES`, em `public/sim.js`. Não mude a ordem: o progresso salvo usa a posição na lista. Cada passo aceita:
+
+| Campo | Para que serve |
+|---|---|
+| `txt`, `fala` | Objetivo e fala do rádio: `[quem, texto]`, com alguém de `ELENCO`. |
+| `m`, `raio` | Sinalizador no mapa e distância para contar como chegada. |
+| `on` | O que acontece no começo: `M.cria` (inimigos), `M.ajuda` (aliados), `M.heroi`, `M.ondas`, `M.comboio`. |
+| `limpa` ou `ok` | Quando termina: todos os inimigos caíram, ou a sua própria condição. |
+| `tempo`, `perde`, `recuo` | Limite em segundos, condição de derrota e aviso ao recomeçar o objetivo. |
+| `cheia` | Liga a cheia ou a erupção; um número maior que 1 define em que segundo do ciclo ela começa. |
+
+Depois de mudar falas, gere as vozes: `python ferramentas/vozes.py PASTA_DOS_MODELOS elenco`.
 
 ## Créditos
 

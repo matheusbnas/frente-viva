@@ -105,7 +105,7 @@ async function assa(FAC, PARTE) {
     }
     tabela[id] = r; return id;
   }
-  const sai = { GEO: {}, VM: {}, CHUNK: [], tabela }, PRED = new Set(['central', 'quartel', 'fabrica', 'hangar', 'silo']), INF = /^(soldado|medico|atirador|incendiario|perna|canela)/, LEVE = /_l$/;
+  const sai = { GEO: {}, VM: {}, CHUNK: [], tabela }, PRED = new Set(['central', 'quartel', 'fabrica', 'hangar', 'silo']), INF = /^(soldado|medico|atirador|incendiario|guardiao|granadeiro|perna|canela)/, LEVE = /_l$/;
   for (const n of Object.getOwnPropertyNames(FVM.GEO)) {
     const g = FVM.GEO[n][FAC]; if (!g || (FAC === 1 && g === FVM.GEO[n][0]) || (FAC && (LEVE.test(n) || /_g\d$/.test(n)))) continue; // só a Colônia tem versões leves esculpidas à parte
     const [a, b] = LEVE.test(n) ? [/^(perna|canela)/.test(n) ? 900 : 4200, 0] : /^(perna|canela)/.test(n) ? [6000, 0] : INF.test(n) ? [FAC ? 15000 : 34000, FAC ? 3000 : 0] : PRED.has(n) ? [30000, 6000] : [16000, 3000]; sai.GEO[n] = grava(g, a, b);
