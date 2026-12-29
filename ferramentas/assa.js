@@ -5,7 +5,7 @@
      3. enxuga os triângulos com o meshoptimizer (biblioteca em C++), guardando também uma versão leve para longe.
    Uso:  npm install --no-save meshoptimizer  &&  node ferramentas/assa.js        (todas as facções, em paralelo)
          node ferramentas/assa.js 2                                             (só o Micélio) */
-const fs = require('fs'), os = require('os'), path = require('path'), { spawn } = require('child_process'), raiz = path.join(__dirname, '..'), { comprime } = require('./comprime.js'), [, , k, parte] = process.argv, S = 6; // cada facção é dividida em S processos
+const fs = require('fs'), os = require('os'), path = require('path'), { spawn } = require('child_process'), raiz = path.join(__dirname, '..'), [, , k, parte] = process.argv, S = 6; // cada facção é dividida em S processos
 if (parte === undefined) mestre(k === undefined ? [0, 1, 2, 3] : [+k]); else assa(+k, +parte).catch(e => { console.error(e); process.exit(1); });
 
 async function mestre(facs) {
@@ -90,10 +90,24 @@ async function assa(FAC, PARTE) {
     }
     return { O, Lm, lo, hi, arma, gente };
   }
+  // Sombra de contato: marca os voxels ocupados e solta 40 raios por vértice
+  const RAIOS = Array.from({ length: 40 }, (_, i) => { const y = 1 - (i + .5) / 20, r = Math.sqrt(1 - y * y), a = i * 2.39996; return [Math.cos(a) * r, y, Math.sin(a) * r]; });
+  function sombra(pd, id, p, n, nv) {
+    const G = 128, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < pd.length; i++) { lo[i % 3] = Math.min(lo[i % 3], pd[i]); hi[i % 3] = Math.max(hi[i % 3], pd[i]); } const c = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / (G - 4), oc = new Uint8Array(G * G * G), K = (x, y, z) => ((x - lo[0]) / c + 2 | 0) + ((y - lo[1]) / c + 2 | 0) * G + ((z - lo[2]) / c + 2 | 0) * G * G;
+    for (let t = 0; t < id.length; t += 3) { const A = id[t] * 3, B = id[t + 1] * 3, D = id[t + 2] * 3, l = Math.max(L3(pd[A] - pd[B], pd[A + 1] - pd[B + 1], pd[A + 2] - pd[B + 2]), L3(pd[A] - pd[D], pd[A + 1] - pd[D + 1], pd[A + 2] - pd[D + 2])), m = Math.min(60, Math.ceil(l / c) + 1); for (let a = 0; a <= m; a++) for (let b = 0; b <= m - a; b++) { const u = a / m, v = b / m, w = 1 - u - v; oc[K(pd[A] * w + pd[B] * u + pd[D] * v, pd[A + 1] * w + pd[B + 1] * u + pd[D + 1] * v, pd[A + 2] * w + pd[B + 2] * u + pd[D + 2] * v)] = 1; } }
+    const ao = new Float32Array(nv); for (let i = 0; i < nv; i++) { let s = 0, w = 0; const x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2], a = n[i * 3], b = n[i * 3 + 1], g = n[i * 3 + 2]; for (const d of RAIOS) { const k = d[0] * a + d[1] * b + d[2] * g; if (k < .12) continue; w += k; for (let q = 1.4; q < 20; q *= 1.32) { const X1 = x + (a * 1.7 + d[0] * q) * c, Y1 = y + (b * 1.7 + d[1] * q) * c, Z1 = z + (g * 1.7 + d[2] * q) * c; if (X1 < lo[0] || Y1 < lo[1] || Z1 < lo[2] || X1 > hi[0] || Y1 > hi[1] || Z1 > hi[2]) break; if (oc[K(X1, Y1, Z1)]) { s += k * (1 - q / 24); break; } } } ao[i] = clamp(1.04 - s / (w || 1) * 1.12, .06, 1); } return ao;
+  }
   const blocos = [], tabela = [], vistos = new Map(); let pos = 0;
   const poe = b => { const o = pos; blocos.push(b); pos += b.length; while (pos & 3) { blocos.push(Buffer.alloc(1)); pos++; } return [o, b.length]; };
   function grava(o, alvo, leve) {
-    if (!o) return -1; if (vistos.has(o)) return vistos.get(o); const id = tabela.length; vistos.set(o, id); tabela.push(null); if (id % S !== PARTE) return id; const { O, Lm } = modela(o, alvo), r = comprime(MS, ME, O, { alvo, leve, esc: o.esc, poe });
+    if (!o) return -1; if (vistos.has(o)) return vistos.get(o); const id = tabela.length; vistos.set(o, id); tabela.push(null); if (id % S !== PARTE) return id; const { O, Lm } = modela(o, alvo), nv = O.p.length / 3, at = new Float32Array(nv * 7), P0 = new Float32Array(O.p); for (let i = 0; i < nv; i++) { at.set([O.n[i * 3], O.n[i * 3 + 1], O.n[i * 3 + 2], Math.sqrt(O.c[i * 3]), Math.sqrt(O.c[i * 3 + 1]), Math.sqrt(O.c[i * 3 + 2]), O.m[i * 3 + 2]], i * 7); }
+    let F = new Uint32Array(O.f); const n3 = v => Math.floor(v / 3) * 3, r = []; let I = new Uint32Array(O.i); O.i = Array.from(I); for (const v of F) O.i.push(v); for (const [a, erro] of [[alvo, .02], ...(leve ? [[leve, .05]] : [])]) {
+      const enx = (X, q, e) => X.length > q ? MS.simplifyWithAttributes(X, P0, 3, at, 7, [.45, .45, .45, .8, .8, .8, .5], null, n3(q), e)[0] : X; F = enx(F, a * 3 * (I.length ? .45 : 1), erro > .03 ? erro : .012); I = enx(I, Math.max(a * 3 - F.length, a * 1.2), erro);
+      const J = new Uint32Array(I.length + F.length); J.set(I); J.set(F, I.length); const [mapa, cont] = ME.reorderMesh(J, true, true), p = new Float32Array(cont * 3), n = new Float32Array(cont * 3), volta = new Uint32Array(cont); for (let i = 0; i < nv; i++) if (mapa[i] !== 0xffffffff) volta[mapa[i]] = i; for (let i = 0; i < cont; i++) for (let e = 0; e < 3; e++) { p[i * 3 + e] = O.p[volta[i] * 3 + e]; n[i * 3 + e] = O.n[volta[i] * 3 + e]; }
+      const ao = sombra(O.p, O.i, p, n, cont), lo = [0, 1, 2].map(e => { let m = 1e9; for (let i = e; i < p.length; i += 3) m = Math.min(m, p[i]); return m; }); let ex = 0; for (let i = 0; i < p.length; i++) ex = Math.max(ex, p[i] - lo[i % 3]);
+      const V = new DataView(new ArrayBuffer(cont * 20)), b8 = v => Math.round(clamp(v, 0, 1) * 63) * 255 / 63; for (let i = 0; i < cont; i++) { const v = volta[i], q = i * 20; for (let e = 0; e < 3; e++) { V.setUint16(q + e * 2, Math.round((p[i * 3 + e] - lo[e]) / ex * 8191) << 3, true); V.setInt8(q + 8 + e, Math.round(n[i * 3 + e] * 63) * 2); V.setUint8(q + 12 + e, b8(Math.sqrt(O.c[v * 3 + e]))); } V.setUint8(q + 6, O.d[v * 2]); V.setInt8(q + 7, Math.round(O.d[v * 2 + 1] * 15) * 8); V.setUint8(q + 11, b8(ao[i])); V.setUint8(q + 15, b8(O.m[v * 3])); V.setUint8(q + 16, b8(O.m[v * 3 + 1])); V.setUint8(q + 17, b8(O.m[v * 3 + 2] / 4)); }
+      const vb = poe(Buffer.from(ME.encodeVertexBuffer(new Uint8Array(V.buffer), cont, 20))), ib = poe(Buffer.from(ME.encodeIndexBuffer(new Uint8Array(J.buffer, J.byteOffset, J.byteLength), J.length, 4))); r.push([cont, J.length, ...vb, ...ib, lo.map(v => +v.toFixed(5)), +ex.toFixed(5), o.esc]);
+    }
     tabela[id] = r; return id;
   }
   const sai = { GEO: {}, VM: {}, CHUNK: [], tabela }, PRED = new Set(['central', 'quartel', 'fabrica', 'hangar', 'silo']), INF = /^(soldado|medico|atirador|incendiario|guardiao|granadeiro|perna|canela)/, LEVE = /_l$/;

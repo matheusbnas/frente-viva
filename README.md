@@ -234,10 +234,6 @@ SQLite, num arquivo só (`frente-viva.db`, ou o caminho da variável `DB`). Não
 | `modelos/` | Esculturas das unidades e prédios em código: `escultura.js` (ferramenta), `maquinas.js`, `tropa.js` e `facoes.js`. O navegador não lê esta pasta. |
 | `ferramentas/terreno.c` | Erosão, sombra de contato e luz da lava. |
 | `ferramentas/assa.js` | Refina as esculturas e grava os arquivos `.bin`. |
-| `ferramentas/importa.js` | Converte modelos prontos (Fab, Blender e outros) para o formato do jogo. |
-| `ferramentas/textura.js` | Redesenha as texturas de um modelo importado numa folha só. |
-| `ferramentas/comprime.js` | Última etapa dos modelos, usada por `assa.js` e `importa.js`: enxuga, sombreia e comprime. |
-| `importados/lista.json` | Diz qual modelo pronto entra no lugar de qual prédio. |
 | `ferramentas/rostos.py` | Molda os rostos da Colônia a partir da malha base do MakeHuman (domínio público, CC0) e grava `modelos/rostos.bin`. |
 | `public/game.js` | Câmera, primeira pessoa, efeitos, som e interface. |
 | `public/a/` | Texturas, sons e vozes (`voz/`). |
@@ -251,34 +247,6 @@ O jogo já vem com os arquivos gerados. Só refaça se mexer na origem:
 
 - **Modelos** (pasta `modelos/`): `npm install --no-save meshoptimizer` e depois `node ferramentas/assa.js`. Leva uns três minutos e usa vários núcleos. Para uma facção só, passe o número dela, de 0 a 3.
 - **Relevo** (`ferramentas/terreno.c`): `pip install ziglang` e depois `python ferramentas/terreno.py`.
-
-## Usar modelos prontos (Fab, Blender e outros)
-
-O importador troca um prédio do jogo por um modelo GLB ou GLTF. Os modelos originais não são alterados.
-
-1. Instale as ferramentas: `npm install --no-save meshoptimizer@1.3.0 @gltf-transform/core @gltf-transform/extensions draco3dgltf sharp watlas`.
-2. Ponha o modelo na pasta `importados/`. Se ele vier em FBX, abra no Blender e exporte como GLB.
-3. Acrescente um item em `importados/lista.json`.
-4. Rode `node ferramentas/importa.js` e reinicie o servidor.
-5. Abra http://localhost:3000/?importados para comparar. Quando gostar, mude `ativo` para `true` e rode o importador de novo.
-
-| Campo | Para que serve |
-|---|---|
-| `arquivo` | Caminho dentro de `importados/`. |
-| `pecas` | Opcional. Nomes dos objetos que entram, quando o arquivo é um kit. Um nome errado faz o importador listar os que existem. |
-| `substitui` | `quartel`, `fabrica`, `hangar` ou `silo`. |
-| `faccao` | 0 Colônia, 1 Basalto, 2 Micélio, 3 Auréola. |
-| `giro`, `escala` | Graus para virar a frente, e tamanho. Em 1, a largura é a do espaço que o prédio ocupa nas regras. |
-| `acabamento` | `textura` (o padrão) mantém as imagens do modelo: cor, relevo, metal, aspereza e luz. `gasto` e `chapas` trocam as imagens pela pintura do jogo, com sujeira ou com as chapas da Colônia; ficam mais leves, mas borrados de perto. |
-| `acende` | Opcional. Acende as janelas: todo ponto da textura mais claro que este valor (1 a 255) vira luz quente. Comece em 225 e aumente se a parede acender junto. |
-| `ativo` | `true` mostra para todos; `false` só com `?importados` no endereço. |
-| `licenca`, `fonte` | De onde veio e sob qual licença. A licença é obrigatória. |
-
-**Como a textura funciona:** o importador redesenha o modelo inteiro numa folha de 2048 por 2048, mesmo que ele venha com vários materiais. Cada prédio soma de 1 a 3 MB ao carregamento, então ative só os que for usar. Itens com `ativo: false` ficam em `importados_teste.bin`, que os jogadores não baixam.
-
-**Limites:** transparência e animações são ignoradas. Com `gasto` ou `chapas`, o Basalto aplica a própria textura de pedra por cima. Unidades, Central e Torre têm peças móveis e ainda não podem ser trocadas.
-
-**Licença:** este repositório é público, e a Fab não permite redistribuir os arquivos avulsos. Por isso o Git ignora os modelos e os `public/a/importados*.bin`. Para publicar no seu servidor, copie o `importados.bin` para `public/a/` antes de montar o Docker. Leia a licença de cada item antes de usar.
 
 ## Criar uma missão
 

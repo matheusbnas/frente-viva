@@ -1,8 +1,4 @@
 node_modules
-# Modelos de terceiros: a licença da Fab não permite redistribuir, e este repositório é público
-importados/*
-!importados/lista.json
-public/a/importados*.bin
 *.db*
 scmV1_81/
 copias/
