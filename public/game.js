@@ -173,7 +173,7 @@ const PALCO = {
 };
 let SEC = '';
 function start(n) {
-  for (const e of E.values()) drop(e); E.clear(); for (const c of CORPOS) drop(c.e); CORPOS = []; limpaChao(); for (const c of CR.values()) scene.remove(c); CR.clear(); sel.clear(); groups = {}; fp = null; trans = null; place = null; S = null; ended = false; step = 0; firing = false; keys = {}; amove = false; cardKey = '';
+  for (const e of E.values()) drop(e); E.clear(); for (const c of CORPOS) drop(c.e); CORPOS = []; limpaChao(); for (const c of CR.values()) scene.remove(c); CR.clear(); sel.clear(); ROTAS = []; groups = {}; fp = null; trans = null; place = null; S = null; ended = false; step = 0; firing = false; keys = {}; amove = false; cardKey = '';
   if (net) net.close(); net = n; team = n.team; raca = n.raca || [0, 1]; limpaBomba(); calaVoz(); calaIni(); iniAt = chefeB = 0; $('leg').hidden = true; vozSel = ''; const demo = n.demo; if (!demo) for (const t of TYPES) carregaVoz(minha() + t); mode = demo ? 'menu' : 'rts'; if (!demo) { PALCO.some(); PALCO.key = ''; cam.clearViewOffset(); } $('radio').hidden = true; radioT = 0; if (!demo) { const k = raca[1 - team]; for (const t of [...TYPES, 'chefe']) { carregaVoz('i' + k + t); carregaVoz(k + t); } if (!(n.missao >= 0) && !n.salvo) setTimeout(() => net === n && falaChefe('v'), 6000); }
   $('menu').hidden = !demo; $('hud').hidden = demo; $('end').hidden = true; $('fp').hidden = true; setFP(false); fogM.visible = !demo; view.visible = false; M = null; heroi = 0; document.body.classList.remove('solo'); $('obj').hidden = true; mood(0); 
   const b = BASE[team]; C = { x: b[0] + (team ? -6 : 6), z: b[1] + (team ? 8 : -6), h: 44 };
@@ -581,25 +581,34 @@ const ringG = new THREE.RingGeometry(.9, 1, 40);
 const units = () => [...sel].filter(i => E.has(i) && !E.get(i).D.b), bld = () => { const e = sel.size === 1 && E.get([...sel][0]); return e && e.D.b && e.team === team ? e : null; };
 // Conserto e cura: o Coletor cuida de máquinas e prédios; o Médico, da tropa a pé
 function socorro(ids, t) { const u = ids.filter(i => trata(E.get(i), t)); net.send({ k: 'trata', ids: u, t: t.id }); ping(t.x, t.z, '#8ff0c8'); falaDe(u, 'c'); }
-function order(x, z, t, atk) {
+// Rotas marcadas com Shift: só desenho; quem manda é a fila da simulação
+let ROTAS = [];
+function rota(ids, x, z, fila, c) { const k = ids.slice().sort((a, b) => a - b).join(); let r = ROTAS.find(r => r.k === k); if (!fila || !r) { ROTAS = ROTAS.filter(r => !r.ids.some(i => ids.includes(i))); ROTAS.push(r = { k, ids, pts: [] }); } if (r.pts.length < 13) r.pts.push([x, z, c]); }
+function rotas() {
+  ROTAS = ROTAS.filter(r => { const L = r.ids.map(i => E.get(i)).filter(Boolean); if (!L.length) return false; const p = r.pts[0]; if (p && L.some(e => Math.hypot(e.x - p[0], e.z - p[1]) < 3.5 + (e.D.air ? 2 : 0))) r.pts.shift(); if (!r.pts.length) return false;
+    if (r.pts.length < 2 && !r.fila || !L.some(e => sel.has(e.id))) return true; r.fila = 1; let [ax, ay, az] = proj(L.reduce((s, e) => s + e.x, 0) / L.length, L[0].alt || 0, L.reduce((s, e) => s + e.z, 0) / L.length); X.lineWidth = 2; X.setLineDash([7, 6]);
+    for (const [x, z, c] of r.pts) { const [bx, by, bz] = proj(x, TER.alt(x, z) + .2, z); X.strokeStyle = X.fillStyle = c; X.globalAlpha = .8; if (az < 1 && bz < 1) { X.beginPath(); X.moveTo(ax, ay); X.lineTo(bx, by); X.stroke(); } if (bz < 1) { X.beginPath(); X.arc(bx, by, 5, 0, 7); X.fill(); } ax = bx; ay = by; az = bz; } X.setLineDash([]); X.globalAlpha = 1; return true; });
+}
+function order(x, z, t, atk, fila) {
+  fila = fila ? 1 : 0;
   if (atk === 'bomba') { const b = bld(); if (!b || !b.x2[3]) return; if (!vejo(x, z)) return tip('Só dá para lançar onde você está vendo. Mande alguém até lá.', 4); net.send({ k: 'bomba', id: b.id, x, z }); return ping(x, z, '#ff5a3c'); }
   if (atk === 'trata') { const ids = units(); if (t && ids.some(i => trata(E.get(i), t))) return socorro(ids, t); return tip(!t || t.team !== team ? 'Clique em cima de uma unidade sua' : t.hp >= t.D.hp ? 'Essa unidade está inteira' : VIVOS.includes(t.t) ? nome(t.t, team) + ' precisa de um ' + nome('medico', team) : nome(t.t, team) + ' precisa de um ' + nome('coletor', team), 3); }
   const ids = units(), b = bld(); if (b) { net.send({ k: 'rally', id: b.id, x, z }); ping(x, z, '#fff1da'); return; } if (!ids.length) return;
-  if (t && t.team !== team) { net.send({ k: 'attack', ids, t: t.id }); ping(t.x, t.z, '#ff5a3c'); falaDe(ids, 'a'); return; }
+  if (t && t.team !== team) { net.send({ k: 'attack', ids, t: t.id, fila }); rota(ids, t.x, t.z, fila, '#ff5a3c'); ping(t.x, t.z, '#ff5a3c'); falaDe(ids, 'a'); return; }
   if (t && t.D.b && t.st < 1 && !atk && ids.some(i => E.get(i).t === 'coletor')) { if (!t.x2[2]) { net.send({ k: 'obra', id: t.id, ids }); falaDe(ids.filter(i => E.get(i).t === 'coletor'), 'c'); } ping(t.x, t.z, '#8ff0c8'); return; }
   if (t && !atk && t.team === team && t.hp < t.D.hp && ids.some(i => trata(E.get(i), t))) return socorro(ids, t);
-  const n = NODES.findIndex((n, i) => S.n[i] > 0 && Math.hypot(n[0] - x, n[1] - z) < 2.4); if (n >= 0 && !atk) { net.send({ k: 'gather', ids, n }); ping(NODES[n][0], NODES[n][1], '#8ff0c8'); falaDe(ids, 'o'); return; }
-  net.send({ k: atk ? 'amove' : 'move', ids, x, z }); ping(x, z, atk ? '#ff5a3c' : '#fff1da'); falaDe(ids, atk ? 'a' : 'o');
+  const n = NODES.findIndex((n, i) => S.n[i] > 0 && Math.hypot(n[0] - x, n[1] - z) < 2.4); if (n >= 0 && !atk) { net.send({ k: 'gather', ids, n, fila }); rota(ids, NODES[n][0], NODES[n][1], fila, '#8ff0c8'); ping(NODES[n][0], NODES[n][1], '#8ff0c8'); falaDe(ids, 'o'); return; }
+  net.send({ k: atk ? 'amove' : 'move', ids, x, z, fila }); rota(ids, x, z, fila, atk ? '#ff5a3c' : '#fff1da'); ping(x, z, atk ? '#ff5a3c' : '#fff1da'); falaDe(ids, atk ? 'a' : 'o');
 }
 const okPlace = (t, x, z) => Math.max(Math.abs(x), Math.abs(z)) < HALF - DEF[t].r - 2 && rioPerto(x, z)[0] > RIO_CHEIO + DEF[t].r + 2 && POCAS.every(l => Math.hypot(l[0] - x, l[1] - z) > l[2] + DEF[t].r + 2) && solids.every(s => Math.hypot(s[0] - x, s[1] - z) > s[2] + DEF[t].r + 2.5);
 const gl = $('gl');
 gl.addEventListener('mousedown', ev => {
   audio(); window.focus(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); if (mode === 'fp') { if (ev.button === 0) firing = true; if (ev.button === 2) aiming = true; if (!document.pointerLockElement) { try { const p = gl.requestPointerLock(); p && p.catch && p.catch(() => {}); } catch (x) {} } return; } if (mode !== 'rts' || ended) return;
   const p = ground(ev.clientX, ev.clientY);
-  if (ev.button === 2) { if (place || amove) { place = null; amove = false; return; } order(p.x, p.z, pick(ev.clientX, ev.clientY)); }
+  if (ev.button === 2) { if (place || amove) { place = null; amove = false; return; } order(p.x, p.z, pick(ev.clientX, ev.clientY), 0, ev.shiftKey); }
   else if (ev.button === 1) { ev.preventDefault(); drag = { pan: 1, x: ev.clientX, y: ev.clientY }; }
-  else if (place) { if (okPlace(place, p.x, p.z)) { net.send({ k: 'build', ids: units(), t: place, x: p.x, z: p.z }); falaDe(units(), 'c'); ping(p.x, p.z, '#8ff0c8'); place = null; } else tip('Não dá para construir aqui', 2); }
-  else if (amove) { order(p.x, p.z, pick(ev.clientX, ev.clientY), amove); amove = false; }
+  else if (place) { if (okPlace(place, p.x, p.z)) { net.send({ k: 'build', ids: units(), t: place, x: p.x, z: p.z, fila: ev.shiftKey ? 1 : 0 }); if (units().length) rota(units(), p.x, p.z, ev.shiftKey, '#8ff0c8'); falaDe(units(), 'c'); ping(p.x, p.z, '#8ff0c8'); if (!ev.shiftKey) place = null; } else tip('Não dá para construir aqui', 2); }
+  else if (amove) { order(p.x, p.z, pick(ev.clientX, ev.clientY), amove, ev.shiftKey); if (!ev.shiftKey || amove === 'bomba') amove = false; }
   else drag = { x: ev.clientX, y: ev.clientY };
 });
 addEventListener('mousemove', ev => {
@@ -618,7 +627,7 @@ addEventListener('contextmenu', e => { if (mode !== 'menu') e.preventDefault(); 
 gl.addEventListener('wheel', ev => { ev.preventDefault(); if (fp) return fp.t === 'soldado' && pickGun((want + (ev.deltaY > 0 ? 1 : 3)) % 4); if (mode === 'rts') C.h = clamp(C.h * (1 + Math.sign(ev.deltaY) * .1), 16, 78); }, { passive: false });
 const miniMap = $('map'); let mdown = 0;
 const mm = ev => { const r = miniMap.getBoundingClientRect(); return [clamp((ev.clientX - r.left - 6) / (r.width - 12), 0, 1) * 2 * HALF - HALF, clamp((ev.clientY - r.top - 6) / (r.height - 12), 0, 1) * 2 * HALF - HALF]; };
-miniMap.addEventListener('mousedown', ev => { if (mode !== 'rts') return; const [x, z] = mm(ev); if (ev.button === 2) order(x, z); else if (amove) { order(x, z, null, amove); amove = false; } else { mdown = 1; C.x = x; C.z = z; } });
+miniMap.addEventListener('mousedown', ev => { if (mode !== 'rts') return; const [x, z] = mm(ev); if (ev.button === 2) order(x, z, null, 0, ev.shiftKey); else if (amove) { order(x, z, null, amove, ev.shiftKey); amove = false; } else { mdown = 1; C.x = x; C.z = z; } });
 addEventListener('mousemove', ev => { if (mdown && ev.buttons & 1) [C.x, C.z] = mm(ev); else mdown = 0; });
 
 // Grupos: Ctrl + número salva, Shift + número soma à seleção salva, o número chama e dois toques levam a câmera
@@ -690,7 +699,7 @@ const price = t => `<i class="o">${DM(t).cost}</i>${DM(t).gas ? `<i class="g">${
 function act(a, t) {
   const ids = units(), b = bld();
   if (a === 'poder') return usaPoder(t);
-  if (a === 'amove' && ids.length) { amove = true; place = null; tip('Clique no ponto de ataque', 3); falaDe(ids, 's'); } else if (a === 'stop') { net.send({ k: 'stop', ids }); falaDe(ids, 'o'); } else if (a === 'enter') { const i = ids.find(i => E.get(i).D.army) || ids[0]; enter(i); falaDe([i], 'o'); }
+  if (a === 'amove' && ids.length) { amove = true; place = null; tip('Clique no ponto de ataque', 3); falaDe(ids, 's'); } else if (a === 'stop') { net.send({ k: 'stop', ids }); ROTAS = ROTAS.filter(r => !r.ids.some(i => ids.includes(i))); falaDe(ids, 'o'); } else if (a === 'enter') { const i = ids.find(i => E.get(i).D.army) || ids[0]; enter(i); falaDe([i], 'o'); }
   else if (a === 'trata' && ids.length) { amove = 'trata'; place = null; tip('Clique na unidade ferida', 4); falaDe(ids, 's'); }
   else if (a === 'bomba' && b) { amove = 'bomba'; place = null; tip('Escolha o alvo no terreno ou no mapa. Botão direito cancela.', 5); }
   else if (a === 'socorro') { const f = [...sel].map(i => E.get(i)).filter(e => e && e.team === team && e.hp < e.D.hp), T = [...E.values()].filter(e => e.team === team && !e.D.b), falta = f.find(e => !T.some(u => trata(u, e))); net.send({ k: 'socorro', ids: f.map(e => e.id) }); const q = f.map(e => T.filter(u => trata(u, e)).sort((a, b) => Math.hypot(a.x - e.x, a.z - e.z) - Math.hypot(b.x - e.x, b.z - e.z))[0]).find(Boolean); if (q) falaDe([q.id], 'c'); if (falta) tip('Falta um ' + nome(VIVOS.includes(falta.t) ? 'medico' : 'coletor', team) + ' para cuidar de ' + nome(falta.t, team), 3); }
@@ -999,7 +1008,7 @@ function drawMap() {
   mx.strokeStyle = '#fff1da'; mx.lineWidth = 1.5; mx.beginPath(); if (fp) { mx.moveTo(p(fp.x), p(fp.z)); for (const a of [-.6, .6]) { mx.lineTo(p(fp.x - Math.sin(yaw + a) * 22), p(fp.z - Math.cos(yaw + a) * 22)); } mx.closePath(); } else [[0, 0], [W, 0], [W, H], [0, H]].forEach(([x, y], i) => { const g = ground(x, y); mx[i ? 'lineTo' : 'moveTo'](p(g.x), p(g.z)); }), mx.closePath(); mx.stroke();
 }
 function hud(now, dt) {
-  X.clearRect(0, 0, W, H); if (mode === 'menu') return; if (CLR > 0) { X.fillStyle = `rgba(255,240,214,${Math.min(1, CLR)})`; X.fillRect(0, 0, W, H); }
+  X.clearRect(0, 0, W, H); if (mode === 'menu') return; if (mode === 'rts') rotas(); if (CLR > 0) { X.fillStyle = `rgba(255,240,214,${Math.min(1, CLR)})`; X.fillRect(0, 0, W, H); }
   for (const e of E.values()) {
     if (fp && e.id === fp.id) continue; const s = sel.has(e.id) && !fp, hurt = (e.hp < e.D.hp || e.esc < (e.D.esc || 0)) && (now - (e.hitAt || 0) < 4000 || e.D.b); if (!s && !hurt) continue; if (fp && Math.hypot(e.x - fp.x, e.z - fp.z) > 70) continue;
     const [x, y, z] = proj(e.x, e.y + (e.alt || 0) + (e.D.b ? e.D.r * 1.5 : { soldado: 2.4, medico: 2.4, atirador: 2.6, incendiario: 2.4, guardiao: 2.4, granadeiro: 2.5, cria: 1.7, bruto: 4.8, moto: 2.3 }[e.t] || 3), e.z); if (z > 1 || x < -50 || x > W + 50) continue; const w = e.D.b ? 60 : e.t === 'tanque' ? 36 : 26; X.fillStyle = '#061417'; X.fillRect(x - w / 2 - 1, y - 1, w + 2, 6); X.fillStyle = e.team === team ? '#3fd6ce' : '#ff5a3c'; X.fillRect(x - w / 2, y, w * clamp(e.hp / e.D.hp, 0, 1), 4); if (e.D.esc) { X.fillStyle = '#061417'; X.fillRect(x - w / 2 - 1, y - 5, w + 2, 4); X.fillStyle = '#ffc4f0'; X.fillRect(x - w / 2, y - 4, w * clamp(e.esc / e.D.esc, 0, 1), 2.5); }

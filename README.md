@@ -123,6 +123,7 @@ Para quem mexe no código: `salva(S)` e `retoma(d)`, em `public/sim.js`, transfo
 
 ## Grupos, conserto e cura
 
+- **Fila de ordens:** segure Shift ao dar a ordem (mover, atacar, coletar ou construir) e ela entra depois da atual. O caminho aparece tracejado enquanto a tropa está selecionada. Uma ordem sem Shift apaga a fila.
 - **Grupos:** Ctrl + 1 a 9 salva a seleção. O número chama o grupo, e dois toques levam a câmera até ele. Shift + número acrescenta a seleção ao grupo. Os grupos aparecem acima do painel e também podem ser clicados.
 - **Conserto:** o Coletor conserta tanques, motos, caças, outros Coletores e prédios. Selecione um Coletor e clique com o direito na máquina avariada, ou aperte R e escolha. Com a máquina selecionada, T chama o Coletor mais próximo. O conserto completo custa 25% do minério da peça; depois dele, o Coletor volta a coletar.
 - **Médico:** treinado no Quartel por 75 de minério (no Basalto, é o Âmbar). Cura sozinho a tropa a pé que estiver por perto, de graça, e não ataca. Em primeira pessoa, aponte para o aliado ferido e segure o botão.
@@ -245,7 +246,7 @@ SQLite, num arquivo só (`frente-viva.db`, ou o caminho da variável `DB`). Não
 
 O jogo já vem com os arquivos gerados. Só refaça se mexer na origem:
 
-- **Modelos** (pasta `modelos/`): `npm install --no-save meshoptimizer` e depois `node ferramentas/assa.js`. Leva uns três minutos e usa vários núcleos. Para uma facção só, passe o número dela, de 0 a 3.
+- **Modelos** (pasta `modelos/`): `npm install --no-save meshoptimizer` e depois `node ferramentas/assa.js`. Leva uns três minutos e usa vários núcleos. Para uma facção só, passe o número dela, de 0 a 3. Para poucos modelos, diga quais: `node ferramentas/assa.js 0 so=central,torre` (uns 30 segundos). O visual da Colônia fica em `modelos/colonia.js`, com o guia de estilo no começo.
 - **Relevo** (`ferramentas/terreno.c`): `pip install ziglang` e depois `python ferramentas/terreno.py`.
 
 ## Criar uma missão

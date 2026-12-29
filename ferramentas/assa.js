@@ -4,15 +4,17 @@
      2. calcula curvatura (quina gasta, canto sujo) e sombra de contato numa grade de 128³;
      3. enxuga os triângulos com o meshoptimizer (biblioteca em C++), guardando também uma versão leve para longe.
    Uso:  npm install --no-save meshoptimizer  &&  node ferramentas/assa.js        (todas as facções, em paralelo)
-         node ferramentas/assa.js 2                                             (só o Micélio) */
-const fs = require('fs'), os = require('os'), path = require('path'), { spawn } = require('child_process'), raiz = path.join(__dirname, '..'), [, , k, parte] = process.argv, S = 6; // cada facção é dividida em S processos
+         node ferramentas/assa.js 2                                             (só o Micélio)
+         node ferramentas/assa.js 0 so=central,torre                            (só esses modelos; o resto vem do arquivo que já existe) */
+const fs = require('fs'), os = require('os'), path = require('path'), { spawn } = require('child_process'), raiz = path.join(__dirname, '..'), [, , k, parte0] = process.argv, SO = (parte0 || '').startsWith('so=') ? parte0.slice(3) : process.env.SO || '', parte = parte0 && !parte0.startsWith('so=') ? parte0 : undefined, S = 6; // cada facção é dividida em S processos
 if (parte === undefined) mestre(k === undefined ? [0, 1, 2, 3] : [+k]); else assa(+k, +parte).catch(e => { console.error(e); process.exit(1); });
 
 async function mestre(facs) {
   const t0 = Date.now(), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'assa-')), fila = facs.flatMap(f => Array.from({ length: S }, (_, i) => [f, i])), arq = (f, i) => path.join(dir, `${f}-${i}`); let ruim = 0;
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(10, os.cpus().length - 4)) }, async () => { while (fila.length) { const [f, i] = fila.shift(); await new Promise(ok => spawn(process.execPath, [__filename, f, i], { stdio: 'inherit', env: { ...process.env, SAIDA: arq(f, i) } }).on('exit', c => { ruim |= c; ok(); })); } }));
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(10, os.cpus().length - 4)) }, async () => { while (fila.length) { const [f, i] = fila.shift(); await new Promise(ok => spawn(process.execPath, [__filename, f, i], { stdio: 'inherit', env: { ...process.env, SO, SAIDA: arq(f, i) } }).on('exit', c => { ruim |= c; ok(); })); } }));
   if (ruim) { console.error('algum processo falhou: nada foi gravado'); process.exitCode = 1; } else for (const f of facs) {
     const p = Array.from({ length: S }, (_, i) => [JSON.parse(fs.readFileSync(arq(f, i) + '.json', 'utf8')), fs.readFileSync(arq(f, i) + '.bin')]), sai = p[0][0]; let o = 0, tris = 0; p.forEach(([j, b]) => { j.tabela.forEach((r, i) => { if (r) { sai.tabela[i] = r; for (const l of r) { l[2] += o; l[4] += o; tris += l[1] / 3; } } }); o += b.length; });
+    if (SO) { const v = fs.readFileSync(path.join(raiz, 'public', 'a', `modelos${f}.bin`)), n = v.readUInt32LE(0), velho = JSON.parse(v.toString('utf8', 4, 4 + n)), B = v.subarray(4 + n); if (velho.tabela.length !== sai.tabela.length) { console.error('a lista de modelos mudou: gere a facção inteira'); process.exitCode = 1; return; } sai.tabela.forEach((r, i) => { if (r) return; sai.tabela[i] = velho.tabela[i]; for (const l of velho.tabela[i]) { for (const q of [2, 4]) { const b = B.subarray(l[q], l[q] + l[q + 1]), z = Buffer.concat([b, Buffer.alloc((4 - b.length % 4) % 4)]); p.push([null, z]); l[q] = o; o += z.length; } tris += l[1] / 3; } }); }
     let cab = Buffer.from(JSON.stringify(sai)); cab = Buffer.concat([cab, Buffer.alloc((4 - cab.length % 4) % 4, 32)]); const tam = Buffer.alloc(4); tam.writeUInt32LE(cab.length); const d = Buffer.concat([tam, cab, ...p.map(x => x[1])]); fs.writeFileSync(path.join(raiz, 'public', 'a', `modelos${f}.bin`), d);
     console.log(`facção ${f}: ${sai.tabela.length} modelos, ${Math.round(tris / 1000)} mil triângulos, ${(d.length / 1048576).toFixed(1)} MB, ${(require('zlib').gzipSync(d).length / 1048576).toFixed(1)} MB comprimido`);
   }
@@ -35,7 +37,7 @@ async function assa(FAC, PARTE) {
     FVE.rosto = (quem, x, y, z, s = 1) => { const q = o + h.nomes.indexOf(quem) * h.nv * 10, cor = q + h.nv * 6, cls = q + h.nv * 9, faz = k => { const g = new THREE.BufferGeometry(), de = new Map(), p = [], c = [], id = []; for (const v of I) { if (b[cls + v] !== k) continue; let i = de.get(v); if (i === undefined) { i = p.length / 3; de.set(v, i); for (let e = 0; e < 3; e++) { p.push(b.readInt16LE(q + v * 6 + e * 2) / 1e5 * s + [x, y, z][e]); c.push(Math.pow(b[cor + v * 3 + e] / 255, 2.2)); } } id.push(i); }
       g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(id); g.computeVertexNormals(); g.setAttribute('tom', new THREE.Float32BufferAttribute(c, 3)); return g; }; return [[faz(0), 'PE'], [faz(1), 'OL']]; };
   }
-  usa('modelos/maquinas.js'); usa('modelos/tropa.js'); usa('modelos/facoes.js'); if (FAC > 1) FVM.monta(FAC);
+  usa('modelos/maquinas.js'); usa('modelos/tropa.js'); usa('modelos/facoes.js'); usa('modelos/colonia.js'); if (FAC > 1) FVM.monta(FAC);
 
   const TAB = new Float32Array(4096).map((_, i) => { let h = Math.imul(i + 11, 374761393); h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967295; }), hs = (a, b, c = 0) => TAB[(a * 127 + b * 311 + c * 757 & 0x7fffffff) & 4095];
   const { ruido } = FVE, fb = (x, y, z) => ruido(x, y, z) * .55 + ruido(x * 2.1 + 5, y * 2.1, z * 2.1) * .3 + ruido(x * 4.3, y * 4.3 + 9, z * 4.3) * .15;
@@ -99,8 +101,8 @@ async function assa(FAC, PARTE) {
   }
   const blocos = [], tabela = [], vistos = new Map(); let pos = 0;
   const poe = b => { const o = pos; blocos.push(b); pos += b.length; while (pos & 3) { blocos.push(Buffer.alloc(1)); pos++; } return [o, b.length]; };
-  function grava(o, alvo, leve) {
-    if (!o) return -1; if (vistos.has(o)) return vistos.get(o); const id = tabela.length; vistos.set(o, id); tabela.push(null); if (id % S !== PARTE) return id; const { O, Lm } = modela(o, alvo), nv = O.p.length / 3, at = new Float32Array(nv * 7), P0 = new Float32Array(O.p); for (let i = 0; i < nv; i++) { at.set([O.n[i * 3], O.n[i * 3 + 1], O.n[i * 3 + 2], Math.sqrt(O.c[i * 3]), Math.sqrt(O.c[i * 3 + 1]), Math.sqrt(O.c[i * 3 + 2]), O.m[i * 3 + 2]], i * 7); }
+  function grava(o, alvo, leve, nome = '') {
+    if (!o) return -1; if (vistos.has(o)) return vistos.get(o); const id = tabela.length; vistos.set(o, id); tabela.push(null); if (id % S !== PARTE || (SO && !SO.split(',').includes(nome))) return id; const { O, Lm } = modela(o, alvo), nv = O.p.length / 3, at = new Float32Array(nv * 7), P0 = new Float32Array(O.p); for (let i = 0; i < nv; i++) { at.set([O.n[i * 3], O.n[i * 3 + 1], O.n[i * 3 + 2], Math.sqrt(O.c[i * 3]), Math.sqrt(O.c[i * 3 + 1]), Math.sqrt(O.c[i * 3 + 2]), O.m[i * 3 + 2]], i * 7); }
     let F = new Uint32Array(O.f); const n3 = v => Math.floor(v / 3) * 3, r = []; let I = new Uint32Array(O.i); O.i = Array.from(I); for (const v of F) O.i.push(v); for (const [a, erro] of [[alvo, .02], ...(leve ? [[leve, .05]] : [])]) {
       const enx = (X, q, e) => X.length > q ? MS.simplifyWithAttributes(X, P0, 3, at, 7, [.45, .45, .45, .8, .8, .8, .5], null, n3(q), e)[0] : X; F = enx(F, a * 3 * (I.length ? .45 : 1), erro > .03 ? erro : .012); I = enx(I, Math.max(a * 3 - F.length, a * 1.2), erro);
       const J = new Uint32Array(I.length + F.length); J.set(I); J.set(F, I.length); const [mapa, cont] = ME.reorderMesh(J, true, true), p = new Float32Array(cont * 3), n = new Float32Array(cont * 3), volta = new Uint32Array(cont); for (let i = 0; i < nv; i++) if (mapa[i] !== 0xffffffff) volta[mapa[i]] = i; for (let i = 0; i < cont; i++) for (let e = 0; e < 3; e++) { p[i * 3 + e] = O.p[volta[i] * 3 + e]; n[i * 3 + e] = O.n[volta[i] * 3 + e]; }
@@ -113,7 +115,7 @@ async function assa(FAC, PARTE) {
   const sai = { GEO: {}, VM: {}, CHUNK: [], tabela }, PRED = new Set(['central', 'quartel', 'fabrica', 'hangar', 'silo']), INF = /^(soldado|medico|atirador|incendiario|guardiao|granadeiro|perna|canela)/, LEVE = /_l$/;
   for (const n of Object.getOwnPropertyNames(FVM.GEO)) {
     const g = FVM.GEO[n][FAC]; if (!g || (FAC === 1 && g === FVM.GEO[n][0]) || (FAC && (LEVE.test(n) || /_g\d$/.test(n)))) continue; // só a Colônia tem versões leves esculpidas à parte
-    const [a, b] = LEVE.test(n) ? [/^(perna|canela)/.test(n) ? 900 : 6000, 0] : /^(perna|canela)/.test(n) ? [6000, 0] : INF.test(n) ? [FAC ? 26000 : 54000, FAC ? 4000 : 0] : PRED.has(n) ? [30000, 6000] : [16000, 3000]; sai.GEO[n] = grava(g, a, b);
+    const [a, b] = LEVE.test(n) ? [/^(perna|canela)/.test(n) ? 900 : 6000, 0] : /^(perna|canela)/.test(n) ? [6000, 0] : INF.test(n) ? [FAC ? 26000 : 54000, FAC ? 4000 : 0] : PRED.has(n) ? [30000, 6000] : [16000, 3000]; sai.GEO[n] = grava(g, a, b, n);
   }
   for (const n in FVM.VM) if (FVM.VM[n][FAC]) sai.VM[n] = grava(FVM.VM[n][FAC], FAC ? 22000 : 30000, 0); sai.CHUNK = FVM.CHUNK[FAC].map(g => grava(g, 700, 0));
   if (!FAC) { sai.O = FVM.O; sai.partes = {}; for (const n in FVM.partes) { const p = FVM.partes[n]; sai.partes[n] = { z: p.z, y: p.y, eixo: p.eixo }; for (const m of ['base', 'pente', 'mov', 'maoD', 'maoE']) sai.partes[n][m] = grava(p[m], m === 'base' ? 30000 : 10000, 0); } }

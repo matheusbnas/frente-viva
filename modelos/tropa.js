@@ -117,7 +117,7 @@ const G = mat(.115, 1.285, -.34, 0, 0, 0, 1.16), noG = p => V(...p).applyMatrix4
 // tipo: '' soldado, 'medico', 'atirador' (capuz e manto) ou 'incendiario' (tanques nas costas)
 function figura(arma, perto, tipo) {
   const medico = tipo === 'medico', ati = tipo === 'atirador', inc = tipo === 'incendiario', gua = tipo === 'guardiao', gra = tipo === 'granadeiro';
-  const c = perto ? .0118 : .034, k = perto ? 1 : 0, T1 = medico ? 'BC' : ati ? 'T2' : gra ? 'HU' : 'T', T3 = medico ? 'T' : inc ? 'YL' : 'T2', ROSTO = inc ? null : tipo || 'soldado', luz = medico ? 'CV' : inc ? 'WL' : gra ? 'RD' : 'TG', o = [], m = (f, lo, hi, cor, q = 1) => o.push([malha(f, lo, hi, c * q), cor]), sim = (f, lo, hi, cor, q = 1) => o.push(...par(malha(f, lo, hi, c * q), cor));
+  const c = perto ? .0118 : .034, k = perto ? 1 : 0, T1 = medico ? 'BC' : ati ? 'T2' : gra ? 'CC' : 'CT', T3 = medico ? 'CT' : inc ? 'CY' : ati ? 'CG' : gra ? 'CT' : 'CC', ROSTO = inc ? null : tipo || 'soldado', luz = medico ? 'CV' : inc ? 'WL' : gra ? 'RD' : 'TG', o = [], m = (f, lo, hi, cor, q = 1) => o.push([malha(f, lo, hi, c * q), cor]), sim = (f, lo, hi, cor, q = 1) => o.push(...par(malha(f, lo, hi, c * q), cor));
   const oD = [.222, 1.452, .035], oE = [-.222, 1.452, -.035], cD = [.345, 1.215, .06], cE = [-.265, 1.2, -.2], pD = noG([.05, -.13, .19]), pE = noG([-.05, arma.y - .062, arma.z + .1]);
   const tronco = (x, y, z) => { let d = smin(elip(x, y - .985, z - .005, .16, .13, .118), elip(x, y - 1.16, z, .142, .17, .1), .08); d = smin(d, elip(x, y - 1.35, z - .005, .185, .165, .122), .07); return smin(d, tubo(x, y, z, [-.155, 1.462, 0], [.155, 1.462, 0], .062), .06); };
   // farda: tronco, braços e pescoço num só tecido com pregas
@@ -190,7 +190,7 @@ function coxa(perto, med) {
   return o;
 }
 function canela(perto, med) {
-  const c = perto ? .0118 : .032, T1 = med ? 'BC' : 'T', T3 = med ? 'T' : 'T2';
+  const c = perto ? .0118 : .032, T1 = med ? 'BC' : 'CC', T3 = med ? 'T' : 'CT';
   const pe = (x, y, z) => { let d = smin(tubo(x, y, z, [0, -.28, .012], [0, -.41, .014], .07, .063), elip(x, y + .425, z - .02, .062, .052, .076), .04); d = smin(d, tubo(x, y, z, [0, -.425, -.03], [0, -.44, -.135], .054, .048), .05); return smax(d, -.462 - y, .008); };
   return [[malha((x, y, z) => { const e = y < -.2 ? .012 * Math.max(0, 1 - Math.abs(y + .26) / .07) : 0; return tubo(x, y, z, [0, 0, 0], [0, -.31, .012], .077, .066) - e + dobra(x, y, z, .011); }, [-.11, -.4, -.1], [.11, .09, .11], c), 'TC'],
     [malha((x, y, z) => { let d = pe(x, y, z) + ruido(x * 40, y * 40, z * 40) * .0012; return d + (z < 0 && y > -.42 ? sulco((y + 1) % .036 - .018, .012, .006) : 0); }, [-.095, -.48, -.21], [.095, -.24, .115], c), 'PL'],

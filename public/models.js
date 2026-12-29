@@ -128,7 +128,10 @@ const P = { l: lathe, p: cap, b: box, c: (a, b, h, n = 14) => new THREE.Cylinder
   w: (r, t, l, sw, h = .12) => { const s = new THREE.Shape(); s.moveTo(0, -r / 2); s.lineTo(l, sw - t / 2); s.lineTo(l, sw + t / 2); s.lineTo(0, r / 2); const g = new THREE.ExtrudeGeometry(s, { depth: h, bevelSize: .04, bevelThickness: .04, bevelSegments: 1 }); g.rotateX(PI / 2); return g; },
 };
 // nome: [cor, metal, aspereza, brilho, camada]. A camada escolhe o acabamento no shader: 0 pintura, 1 tecido, 2 borracha e polímero, 3 metal cru, 4 vidro
-const C = { T: ['#2d6361', .3, .58, 0], T2: ['#223f41', .35, .6, 0], TG: ['#3fe0d4', 0, .4, 2.2], HU: ['#8d887a', .3, .62, 0], DK: ['#2a2c2d', .55, .55, 0], MT: ['#6d7072', .95, .42, 0, 3], PL: ['#16191c', .0, .55, 0, 2], GV: ['#34322c', 0, .85, 0, 2], FB: ['#4b4a3d', 0, .95, 0, 1], RB: ['#171716', 0, .92, 0, 2], GL: ['#0c1d20', .6, .08, 0, 4], WL: ['#ffc07a', 0, .5, 1.9], YL: ['#a87a26', .25, .6, 0], RD: ['#ff3a20', 0, .5, 4], CU: ['#a8643a', .9, .38, 0, 3],
+const C = { T: ['#1b7880', .3, .52, 0], T2: ['#14505a', .35, .56, 0],
+  // Colônia nova (modelos/colonia.js): blindagem clara, cor da facção, estrutura e perigo
+  CC: ['#c2bcab', .12, .52, 0], CT: ['#10818c', .25, .42, 0], CG: ['#3b4146', .65, .46, 0], CY: ['#dd9a1c', .15, .5, 0],
+  TG: ['#3fe0d4', 0, .4, 2.2], HU: ['#b0aa99', .2, .56, 0], DK: ['#2a2c2d', .55, .55, 0], MT: ['#6d7072', .95, .42, 0, 3], PL: ['#16191c', .0, .55, 0, 2], GV: ['#34322c', 0, .85, 0, 2], FB: ['#4b4a3d', 0, .95, 0, 1], RB: ['#171716', 0, .92, 0, 2], GL: ['#0c1d20', .6, .08, 0, 4], WL: ['#ffc07a', 0, .5, 1.9], YL: ['#a87a26', .25, .6, 0], RD: ['#ff3a20', 0, .5, 4], CU: ['#a8643a', .9, .38, 0, 3],
   BS: ['#5c5553', 0, .72, 0], BD: ['#383334', 0, .62, 0], BR: ['#6e3426', 0, .65, 0], LV: ['#ff4a0c', 0, .5, 1.7], LH: ['#ff9a3c', 0, .5, 2.6], GS: ['#7dff7a', 0, .4, 1.6], OR: ['#5ee8ff', .1, .18, .75, 4], OW: ['#d4fbff', .1, .12, 1, 4], GD: ['#c8953c', .95, .3, 0, 3],
   // tropa: malha tática, correame, capa clara do médico, aço escuro, vidro de visor e verde de cura
   TC: ['#55564a', 0, .94, 0, 1], CR: ['#3d392d', 0, .9, 0, 1], BC: ['#b9bdb6', .1, .5, 0, 0], AC: ['#3b3e41', .9, .36, 0, 3], VS: ['#0a2a30', .75, .06, 0, 4], PE: ['#b98668', 0, .5, 0, 8], OL: ['#ffffff', 0, .07, 0, 9], CV: ['#3fdc7c', 0, .5, 1.3, 0], AB: ['#ffb52e', .1, .16, .9, 4],
@@ -141,7 +144,7 @@ function merge(parts, bake = 1, esc = 1, res = 34) { // esc: quantas vezes o det
   const pos = [], nor = [], col = [], mt = [], dt = [], wear = lin('#77746e');
   for (const [g0, c, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sy = 1] of parts) {
     const g = g0.index ? g0.toNonIndexed() : g0.clone(); g.applyMatrix4(M4.compose(V(x, y, z), Q.setFromEuler(E3.set(rx, ry, rz)), V(1, sy, 1)));
-    const a = g.attributes.position.array, n = g.attributes.normal.array, ed = g.attributes.ed, [h, m, r, e, cl = 0] = C[c] || [c, 0, .85, 0], k = lin(h), kw = k.clone().lerp(wear, .2), metal = e < .5 && (c === 'T' || c === 'T2' || c === 'HU' || c === 'DK' || c === 'YL' || c === 'PL');
+    const a = g.attributes.position.array, n = g.attributes.normal.array, ed = g.attributes.ed, [h, m, r, e, cl = 0] = C[c] || [c, 0, .85, 0], k = lin(h), kw = k.clone().lerp(wear, .2), metal = e < .5 && (c === 'T' || c === 'T2' || c === 'HU' || c === 'DK' || c === 'YL' || c === 'PL' || /^C[CTGY]$/.test(c));
     for (let i = 0; i < a.length; i += 3) { const w = metal && g0.edge && g0.edge[i / 3], q = w ? kw : k; pos.push(a[i], a[i + 1], a[i + 2]); nor.push(n[i], n[i + 1], n[i + 2]); col.push(q.r, q.g, q.b); mt.push(m, r, e, 1); dt.push(cl, esc, ed ? ed.array[i / 3] : g0.edge && g0.edge[i / 3] ? .8 : 0); }
   }
   if (bake) occlude(pos, nor, mt, res);

@@ -375,6 +375,8 @@ class Sim {
     const mine = id => { const e = this.ents.get(id); return e && e.team === team ? e : null; };
     const us = Array.isArray(c.ids) ? [...new Set(c.ids.slice(0, 120))].map(mine).filter(e => e && !e.D.b && !e.drive) : [];
     const x = num(c.x), z = num(c.z);
+    // Fila (Shift): a ordem nova entra depois da atual. Sem Shift, a ordem nova apaga a fila.
+    if (FILA.has(c.k)) { if (c.fila) { const antes = us.map(u => u.order), livre = us.map(u => (u.order.k === 'idle' || u.order.k === 'gather') && !(u.fila && u.fila.length)); this.cmd(team, { ...c, fila: 0, junta: 1 }); us.forEach((u, i) => { if (livre[i] || u.order === antes[i]) return; const nova = u.order; u.order = antes[i]; if ((u.fila = u.fila || []).length < 12) u.fila.push(nova); }); return; } if (!c.junta) for (const u of us) u.fila = null; }
     switch (c.k) {
       case 'move': case 'amove': {
         const n = us.length;
@@ -425,7 +427,7 @@ class Sim {
   pay(t, D, k = 0) { const g = D.gas || 0; if (k >= 0 && (this.ore[t] < D.cost || this.gas[t] < g)) return false; this.ore[t] -= D.cost * k; this.gas[t] -= g * k; return true; }
   nodeFor(x, z, g = 0) { return this.near(this.nodes.filter(n => n.ore > 0 && n.g === g), x, z); }
   tech(team, t) { const q = DEF[t].req; return !q || this.own(team, e => e.t === q && e.built >= 1).length > 0; }
-  release(team) { const u = this.drive[team]; if (u) { u.drive = null; u.pitch = 0; u.v = 0; u.order = { k: 'idle' }; if (!u.D.air) u.y = u.vy = 0; } this.drive[team] = null; }
+  release(team) { const u = this.drive[team]; if (u) { u.drive = null; u.fila = null; u.pitch = 0; u.v = 0; u.order = { k: 'idle' }; if (!u.D.air) u.y = u.vy = 0; } this.drive[team] = null; }
   // Caixas de suprimento: caem de unidades destruídas enquanto alguém luta em primeira pessoa e ficam nos pontos das missões
   drop(k, x, z, vida = 40) { if (this.cx.length >= 30) this.cx.shift(); this.cx.push({ id: this.cid++, k, x: clamp(x, -HALF + 3, HALF - 3), z: clamp(z, -HALF + 3, HALF - 3), fim: this.time + vida }); }
   falta(u) { return !!u.D.armas && u.res.some((r, i) => r < ARMAS[i].res); }
@@ -445,6 +447,7 @@ class Sim {
   unit(u, dt) {
     u.cd = Math.max(0, u.cd - dt); u.moving = 0; const D = u.D, o = u.order, al = this.ef(u, 'al', 0); u.vk = this.ef(u, 'v') * (u.lento > this.time && !u.drive ? .5 : 1);
     if (u.drive) { driveStep(u, u.drive, dt, this.solids, this.M); if (u.rl > 0 && (u.rl -= dt) <= 0) { u.rl = 0; const n = Math.min(ARMAS[u.arma].pente - u.mun[u.arma], u.res[u.arma]); u.mun[u.arma] += n; u.res[u.arma] -= n; u.recargas = (u.recargas || 0) + 1; } if (u.drive.fire && u.cd <= 1e-6) this.trigger(u); return; }
+    if (u.fila && u.fila.length && (u.order.k === 'idle' || u.order.k === 'gather')) { u.order = u.fila.shift(); return; } // próxima ordem da fila; a coleta não tem fim, então dá lugar
     if (D.air) u.y += clamp(9 - u.y, -6 * dt, 6 * dt);
     else if (this.perigo && !this.M.salvo(D.meio) && Math.abs(u.z - u.x) * q2 < this.M.faixa) { // alarme de cheia: sai do leito e, por fim, das pontes; quem está trocando tiro no leito fica e arrisca
       const [d, px, pz] = this.M.rioPerto(u.x, u.z), p = this.M.ponteEm(u.x, u.z), rival = D.army && this.ents.get(o.k === 'attack' ? o.id : u.tg);
@@ -877,6 +880,7 @@ function retoma(d) {
     return S;
   } catch (e) { return null; }
 }
+const FILA = new Set(['move', 'amove', 'attack', 'gather', 'build', 'obra', 'trata', 'stop']); // comandos que mudam a ordem da unidade
 const api = { salva, retoma, PODER, TOQUE, RACAS, TAB, BOMBA, Sim, Bot, Missao, MISSOES, CAMPANHAS, ELENCO, ESCUDO, ARMAS, CAIXA, DEF, VIVOS, trata, TYPES, MAPAS, HALF, driveStep, clamp, fwd,
   RIO_CALMO, RIO_CHEIO, RIO_CICLO, RIO_FECHA, RIO_COBRE, rioNivel, rioPerigo, rioLargura };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FV = api;
