@@ -1,0 +1,50 @@
+[
+  {
+    "arquivo": "tripo/quartel_colonia.glb",
+    "substitui": "quartel",
+    "faccao": 0,
+    "giro": -90,
+    "escala": 1,
+    "acabamento": "textura",
+    "ativo": false,
+    "licenca": "Tripo, conforme o plano da conta",
+    "fonte": "gerado no Tripo, modelo 01a2c38f-41a5-7375-9efc-b164db952e9d",
+    "acende": 225
+  },
+  {
+    "arquivo": "tripo/fabrica_colonia.glb",
+    "substitui": "fabrica",
+    "faccao": 0,
+    "giro": -90,
+    "escala": 1,
+    "acabamento": "textura",
+    "ativo": false,
+    "licenca": "Tripo, conforme o plano da conta",
+    "fonte": "gerado no Tripo, modelo 01a2c395-3286-7288-a19c-b3b9ed8d5445",
+    "acende": 225
+  },
+  {
+    "arquivo": "tripo/hangar_colonia.glb",
+    "substitui": "hangar",
+    "faccao": 0,
+    "giro": -90,
+    "escala": 1,
+    "acabamento": "textura",
+    "ativo": false,
+    "licenca": "Tripo, conforme o plano da conta",
+    "fonte": "gerado no Tripo, modelo 01a2c395-6337-7a9e-b1b5-9d0dc4ca51d9",
+    "acende": 225
+  },
+  {
+    "arquivo": "tripo/silo_colonia.glb",
+    "substitui": "silo",
+    "faccao": 0,
+    "giro": -90,
+    "escala": 1,
+    "acabamento": "textura",
+    "ativo": false,
+    "licenca": "Tripo, conforme o plano da conta",
+    "fonte": "gerado no Tripo, modelo 01a2c395-85b2-702c-aded-cd25a0516c0b",
+    "acende": 225
+  }
+]

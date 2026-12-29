@@ -25,7 +25,7 @@ class OnlineNet {
 }
 
 // ───────── Cena ─────────
-const { GEO, VM, mats, matOf, lin } = FVM, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), M4 = new THREE.Matrix4(), EU = new THREE.Euler();
+const { GEO, VM, mats, matOf, pinta, lin } = FVM, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), M4 = new THREE.Matrix4(), EU = new THREE.Euler();
 const R = new THREE.WebGLRenderer({ canvas: $('gl'), powerPreference: 'high-performance' });
 R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(50, 1, .08, 900);
@@ -102,7 +102,7 @@ const nome = (t, tm) => NM[raca[tm]][t] || DEF[t].nome, ICON = {}, icone = (t, t
 function portraits(ks) {
   const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(28, 4 / 3, .1, 100), b = new THREE.Box3(), z = V(), q = V(); s.background = new THREE.Color('#123036'); s.environment = scene.environment; const l = new THREE.DirectionalLight(lin('#ffd9ae'), 3), l2 = new THREE.DirectionalLight(lin('#58d8e0'), 1.1); l.position.set(-3, 5, -4); l2.position.set(4, 1, 2); s.add(l, l2);
   const enc = R.outputEncoding, tm = R.toneMapping; R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.ACESFilmicToneMapping; R.setPixelRatio(1); R.setSize(176, 132, false);
-  for (const k of ks) for (const t of TYPES) { if (DEF[t].up === 1 || (t === 'alvo' && k > 1)) continue; const g = new THREE.Group(); for (const n of t === 'bomba' ? ['missil'] : [t, t + '2', t + '_gira']) if (GEO[n]) g.add(new THREE.Mesh(GEO[n][k], matOf(k))); for (const [n, x, y, z] of rodas(t, k)) { const m = new THREE.Mesh(GEO[n][k], matOf(k)); m.position.set(x, y, z); g.add(m); }
+  for (const k of ks) for (const t of TYPES) { if (DEF[t].up === 1 || (t === 'alvo' && k > 1)) continue; const g = new THREE.Group(); for (const n of t === 'bomba' ? ['missil'] : [t, t + '2', t + '_gira']) if (GEO[n]) g.add(new THREE.Mesh(GEO[n][k], pinta(GEO[n][k], matOf(k)))); for (const [n, x, y, z] of rodas(t, k)) { const m = new THREE.Mesh(GEO[n][k], matOf(k)); m.position.set(x, y, z); g.add(m); }
     s.add(g); b.setFromObject(g); b.getCenter(z); b.getSize(q); const r = q.length() * (INF(t) ? .8 : .98) + .4; if (INF(t)) z.y += .28; c.position.set(z.x - r * .75, z.y + r * .5, z.z - r * 1.1); c.lookAt(z); R.render(s, c); ICON[k + t] = $('gl').toDataURL('image/jpeg', .85); s.remove(g); }
   for (const k of ks) { ICON[k + 'arma'] = ICON[k + 'tanque']; ICON[k + 'couraca'] = ICON[k + 'soldado']; } R.outputEncoding = enc; R.toneMapping = tm;
 }
@@ -205,7 +205,7 @@ function limpaChao() { CHAO = []; for (const m of MONTES.values()) { scene.remov
 function chao(dt) {
   if ((chaoT -= dt) > 0) return; chaoT = .25; if (!CHAO.length && !MONTES.size) return; const o = fp || C, R2 = (fp ? [55, 85, 120][quality] : C.h * 1.9 + 30) ** 2, L = new Map(); let finos = 0;
   for (const c of CHAO) { const dx = c.x - o.x, dz = c.z - o.z, d = dx * dx + dz * dz; if (d > R2) continue; const fino = fp && quality > 0 && d < 196 && finos < 8; if (fino) finos++;
-    for (const p of c.P) { const n = !fino && GEO[p.nome + '_l'] && GEO[p.nome + '_l'][c.k] ? p.nome + '_l' : p.nome, g = p.r ? assa(n, c.t, c.k, c.v) : GEO[n][c.k] || GEO[n][0], id = g.uuid + p.mat.uuid; let l = L.get(id); if (!l) L.set(id, l = { g, mat: p.mat, M: [] }); l.M.push(p.M); } }
+    for (const p of c.P) { const n = !fino && GEO[p.nome + '_l'] && GEO[p.nome + '_l'][c.k] ? p.nome + '_l' : p.nome, g = p.r ? assa(n, c.t, c.k, c.v) : GEO[n][c.k] || GEO[n][0], mat = pinta(g, p.mat), id = g.uuid + mat.uuid; let l = L.get(id); if (!l) L.set(id, l = { g, mat, M: [] }); l.M.push(p.M); } }
   for (const [id, m] of MONTES) if (!L.has(id)) m.visible = false;
   for (const [id, { g, mat, M }] of L) { let m = MONTES.get(id); if (!m || m.cabe < M.length) { if (m) { scene.remove(m); m.dispose(); } m = new THREE.InstancedMesh(g, mat, Math.max(8, M.length * 2)); m.cabe = Math.max(8, M.length * 2); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; scene.add(m); MONTES.set(id, m); } M.forEach((q, i) => m.setMatrixAt(i, q)); m.count = M.length; m.visible = true; m.instanceMatrix.needsUpdate = true; }
 }
@@ -240,7 +240,7 @@ function cai(e, v) {
   const D = e.D, now = performance.now(); if (v[7] === 1 || document.hidden) return drop(e); if (CORPOS.length > 70) { const c = CORPOS.shift(); if (mode !== 'menu' && c.v7 !== 2) deita(ficha5(c)); drop(c.e); }
   const c = { e, t: 0, v7: v[7], vy: 0, fogo: 0, x: e.x, z: e.z }; e.m.visible = true; e.y = v[4]; if (e.cr) e.cr.visible = false; const n = ['metal', 'pedra', 'pele', 'louca'][e.k];
   if (e.rig && !D.air) c.tipo = 'bicho'; else if (D.b) c.tipo = 'predio'; else { c.tipo = D.air ? 'voa' : 'casco'; e.hull.material = e.rig ? FVM.rig.matS(e.k, 1) : mats[n + 'Q']; for (const m of [...(e.wheels || []), e.tur]) if (m) m.material = mats[n + 'Q']; c.gx = RN(1.6); c.gz = RN(3) || 1; }
-  if (c.tipo === 'predio') for (const m of [e.hull, e.tur, e.spin]) if (m) m.material = mats[n + 'Q'];
+  if (c.tipo === 'predio') for (const m of [e.hull, e.tur, e.spin]) if (m) m.material = pinta(m.geometry, mats[n + 'Q']);
   if (e.tur && !D.b) { c.tur = { vy: 7 + Math.random() * 3, vx: RN(4), vz: RN(4), g: RN(7), r: RN(5) }; } CORPOS.push(c);
 }
 function corpos(dt, now) {
@@ -259,7 +259,7 @@ function corpos(dt, now) {
 // Uma labareda curta, na cor da facção
 const chama = (x, y, z, k, f) => { bolas.emit({ x, y, z, vx: RN(.5), vy: 1.2 + Math.random(), vz: RN(.5), l: .6 + Math.random() * .5, a: k * .55, b: k * 1.3, q: 1.1, e: .75, c: SMK, f: f > 1 ? PAL[f][1] : HOT[1], o: .5, s: 1.6 }); if (Math.random() < .12) flash(x, y + .6, z, f ? CLUZ[f] : '#ff9a48', 1.6 + k, 14, 5); };
 function veste(e) {
-  const { t, k, D } = e, mk = (n, p = e.m) => { const m = new THREE.Mesh(GEO[n][k] || GEO[n][0], matOf(k)); m.castShadow = m.receiveShadow = true; p.add(m); return m; }; e.hull = FVM.rig.novo(e); if (e.hull) e.m.add(e.hull); else e.hull = mk(t);
+  const { t, k, D } = e, mk = (n, p = e.m) => { const g = GEO[n][k] || GEO[n][0], m = new THREE.Mesh(g, pinta(g, matOf(k))); m.castShadow = m.receiveShadow = true; p.add(m); return m; }; e.hull = FVM.rig.novo(e); if (e.hull) e.m.add(e.hull); else e.hull = mk(t);
   e.hull.rotation.order = 'YXZ'; if (t === 'central') e.spin = mk('central_gira'); if (t === 'torre') e.tur = mk('torre2'); if (t === 'tanque') e.tur = mk('tanque2');
   if (RODAS[t]) e.wheels = rodas(t, k).map(([n, x, y, z, r]) => { const w = mk(n, e.hull); w.position.set(x, y, z); w.r = r; return w; });
 }
