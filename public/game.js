@@ -162,7 +162,7 @@ const PALCO = {
   some() { for (const e of this.L) drop(e); this.L = []; },
   passo(dt, now) {
     if (!this.L.length) this.pinta(); const solo = !this.grupo(); if (solo && !calm) this.giro += dt * .45; const cx = this.p[0], cz = this.p[1];
-    for (const e of this.L) { e.alt = TER.alt(e.x, e.z); e.yaw = e.aim = Math.atan2(this.olha[0], this.olha[1]) + e.giro + (solo ? this.giro : 0); e.hull.rotation.y = e.yaw; if (e.tur) e.tur.rotation.y = e.aim; e.m.position.set(e.x, e.y + e.alt + (paira(e) || e.D.air ? .12 + Math.sin(now / 520 + e.id) * .07 : 0), e.z); if (e.rig) { ANO.esc = 1; ANO.y = 0; FVM.rig.anima(e, dt, now, ANO); } if (e.t === 'caca' && Math.random() < .3) { const s = Math.sin(e.yaw), c = Math.cos(e.yaw); fire.emit({ x: e.x + s * 2, y: e.y + e.alt, z: e.z + c * 2, vx: s * 3, vz: c * 3, l: .25, a: .4, b: .1, c: PAL[e.k][0], d: PAL[e.k][1], o: .6 }); } }
+    for (const e of this.L) { e.yaw = e.aim = Math.atan2(this.olha[0], this.olha[1]) + e.giro + (solo ? this.giro : 0); assenta(e, dt); if (e.D.air) e.alt = TER.alt(e.x, e.z); e.hull.rotation.y = e.yaw; if (e.tur) e.tur.rotation.y = e.aim; e.m.position.set(e.x, e.y + e.alt + (paira(e) || e.D.air ? .12 + Math.sin(now / 520 + e.id) * .07 : 0), e.z); if (e.rig) { ANO.esc = 1; ANO.y = 0; FVM.rig.anima(e, dt, now, ANO); } if (e.t === 'caca' && Math.random() < .3) { const s = Math.sin(e.yaw), c = Math.cos(e.yaw); fire.emit({ x: e.x + s * 2, y: e.y + e.alt, z: e.z + c * 2, vx: s * 3, vz: c * 3, l: .25, a: .4, b: .1, c: PAL[e.k][0], d: PAL[e.k][1], o: .6 }); } }
     for (const e of E.values()) if (Math.hypot(e.x - cx, e.z - cz) < 14) e.m.visible = false; // a batalha do fundo não atravessa a cena
   },
   camera(dt) { // o painel aberto empurra o elenco para o espaço livre
@@ -182,6 +182,7 @@ function start(n) {
 function drop(e) { scene.remove(e.m); if (e.rig) e.hull.skeleton.dispose(); }
 // Quem cai não some: a tropa tomba, a máquina vira carcaça em chamas, o prédio desaba. CORPOS ainda se mexem; quando param,
 // passam para CHAO e ficam até o fim da partida. Só somem os que o rio ou a lava levam e os mais antigos, acima do limite.
+let quadroT = 0; // hora do último quadro desenhado
 let CORPOS = [], CHAO = [], chaoT = 0; const FICA = 16, POSES = {}, ASSADO = {}, MONTES = new Map(), LIMITE = () => [120, 250, 400][quality], TINTA = ['metal', 'pedra', 'pele', 'louca'];
 const M5 = new THREE.Matrix4(), Q5 = new THREE.Quaternion(), junta5 = (x, y, z, a, b, c, s = 1) => new THREE.Matrix4().compose(V(x, y, z), Q5.setFromEuler(EU.set(a, b, c, 'YXZ')), V(s, s, s));
 // Congela o esqueleto caído numa malha comum. v: qual das quatro poses
@@ -247,7 +248,7 @@ function corpos(dt, now) {
   CORPOS = CORPOS.filter(c => {
     const { e } = c, D = e.D; c.t += dt; const t = c.t, vida = c.tipo === 'predio' ? 5 : FICA; if (mode !== 'menu' && c.v7 !== 2 && t > (c.tipo === 'bicho' ? 3 : vida)) { deita(ficha5(c)); drop(e); return false; } if (t > vida + 3) { drop(e); return false; } let y = e.alt || 0; const some = Math.max(0, t - vida);
     if (c.tipo === 'bicho') { if (t > .9 && !c.apagou) { c.apagou = 1; e.hull.material = FVM.rig.matS(e.k, 1); } ANO.esc = e.hull.scale.x; ANO.y = 0; ANO.caido = t; if (t < 1.4) FVM.rig.anima(e, dt, now, ANO); delete ANO.caido;
-      if (e.rig.d.hum) { const k = Math.min(1, t / .75), q = k * k * (1 + .07 * Math.sin(Math.min(1, Math.max(0, t - .75) * 4) * Math.PI)); const frente = e.id % 4 === 0; e.hull.rotation.x = (frente ? -1.42 : 1.42) * q; y += .16 * q; if (!c.bateu && k >= 1) { c.bateu = 1; for (let i = 0; i < 5; i++) puff(e.x + RN(1.4), y + .1, e.z + RN(1.4), .5, DUST, 1, .4); } }
+      if (e.gx !== undefined && !e.rig.d.voa) inclina(e, Math.min(1, t / .75)); /* o corpo deita na encosta */ if (e.rig.d.hum) { const k = Math.min(1, t / .75), q = k * k * (1 + .07 * Math.sin(Math.min(1, Math.max(0, t - .75) * 4) * Math.PI)); const frente = e.id % 4 === 0; e.hull.rotation.x = (frente ? -1.42 : 1.42) * q; y += .16 * q; if (!c.bateu && k >= 1) { c.bateu = 1; for (let i = 0; i < 5; i++) puff(e.x + RN(1.4), y + .1, e.z + RN(1.4), .5, DUST, 1, .4); } }
       else if (e.rig.d.voa) { const alt = e.rig.d.cy - .25; c.vy -= 11 * dt; c.h = Math.max(-alt, (c.h || 0) + c.vy * dt); if (c.h === -alt && c.vy < -1) { c.vy *= -.25; sparks(e.x, y + .2, e.z, 8, 5, PAL[e.k]); } y += c.h; e.hull.rotation.x = Math.min(1.1, t * 1.3) * (e.id % 2 ? 1 : -1); } }
     else if (c.tipo === 'predio') { const k = Math.min(1, t / 2.6); y -= k * k * D.r * 1.1; e.m.rotation.z = k * .16 * (e.id % 2 ? 1 : -1); e.m.rotation.x = k * .09; if (Math.random() < .5 && t < 4) puff(e.x + RN(D.r * 2), .6 + Math.random() * 2, e.z + RN(D.r * 2), 2.4, Math.random() < .5 ? DUST : SMK, 2.6, .6); }
     else if (c.tipo === 'voa') { if (!c.chao) { c.vy -= 9 * dt; e.y += c.vy * dt; const s = 9 * Math.exp(-t * .4); e.x -= Math.sin(e.yaw) * s * dt; e.z -= Math.cos(e.yaw) * s * dt; e.hull.rotation.z += c.gz * dt; e.hull.rotation.x -= .55 * dt; if (Math.random() < .8) { puff(e.x, e.y, e.z, .9, SMK, 2, .7); chama(e.x, e.y, e.z, .8, e.k); } const h = Math.max(0, TER.alt(e.x, e.z)); if (e.y < h + .4) { c.chao = 1; e.y = h + .35; boom(e.x, h + .5, e.z, 1.2, e.k ? PAL[e.k] : HOT); sound('die', V(e.x, h, e.z), 1.3); } } y = e.y; }
@@ -274,7 +275,7 @@ function onSnap(s) {
       if (t === 'coletor') { e.cr = new THREE.Mesh(crystal, mats.metal); e.cr.position.set(0, 2, .5); e.m.add(e.cr); }
       e.m.position.set(e.x, e.y, e.z); scene.add(e.m); E.set(id, e); if (novo && !D.b) e.team === team ? fala(t, 'p', e) : falaIni(e, 'v');
     }
-    e.f = [e.x, e.y, e.z, e.yaw, e.aim]; e.to = [r[3], r[4], r[5], r[6], r[7]]; e.at = now; if (r[8] < e.hp) { e.hitAt = now; if (t9(e) && !chefeB && r[8] < e.D.hp * .6) { chefeB = 1; falaChefe('b'); } if (fp && fp.id === id) { if (hurtV < .6) sound('dano', cam.position); hurtV = 1; } } e.hp = r[8]; e.st = r[9]; e.mov = r[10]; e.pitch = r[11]; e.x2 = r[12]; e.drv = r[13]; e.esc = r[14] || 0; e.pod = r[15] || 0;
+    e.f = [e.x, e.y, e.z, e.yaw, e.aim]; e.to = [r[3], r[4], r[5], r[6], r[7]]; e.at = quadroT || now; /* conta desde o último quadro desenhado: contando de agora, todos paravam um quadro a cada estado recebido */ if (r[8] < e.hp) { e.hitAt = now; if (t9(e) && !chefeB && r[8] < e.D.hp * .6) { chefeB = 1; falaChefe('b'); } if (fp && fp.id === id) { if (hurtV < .6) sound('dano', cam.position); hurtV = 1; } } e.hp = r[8]; e.st = r[9]; e.mov = r[10]; e.pitch = r[11]; e.x2 = r[12]; e.drv = r[13]; e.esc = r[14] || 0; e.pod = r[15] || 0;
   }
   const mortos = new Map(); for (const v of s.ev) if (v[0] === 'd') mortos.set(v[1], v);
   for (const [id, e] of E) if (!alive.has(id)) { mortos.has(id) ? cai(e, mortos.get(id)) : drop(e); E.delete(id); sel.delete(id); }
@@ -876,13 +877,24 @@ addEventListener('resize', () => { resize(); REDES = 1; });
 const la = (a, b, t) => { let d = (b - a) % 6.28319; if (d > Math.PI) d -= 6.28319; if (d < -Math.PI) d += 6.28319; return a + d * t; };
 let ghost = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, .4, 20), new THREE.MeshBasicMaterial({ transparent: true, opacity: .5 })), gt = null; scene.add(ghost);
 let fogAt = 0, dem = 0; const ANO = { esc: 1, y: 0 };
+// Altura do chão num ponto do corpo da unidade. Degrau brusco (beira da ponte, barranco) não conta: vale a altura do centro.
+const solo = (x, z, e) => { const h = TER.alt(x, z); return Math.abs(h - e.solo0) > Math.hypot(x - e.x, z - e.z) * 1.1 + .12 ? e.solo0 : h; };
+// Assenta a unidade no relevo: altura e inclinação tiradas de quatro pontos sob ela. Gente fica de pé (os pés é que se ajustam); máquina e bicho acompanham a encosta.
+function assenta(e, dt) {
+  if (e.D.air) { e.alt = 0; return; } const c = e.alt = e.solo0 = TER.alt(e.x, e.z); if (e.D.b) return;
+  const s = Math.sin(e.yaw), k = Math.cos(e.yaw), a = Math.max(.45, e.D.r * .9), b = Math.max(.4, e.D.r * .7), f = solo(e.x - s * a, e.z - k * a, e), t = solo(e.x + s * a, e.z + k * a, e), d = solo(e.x + k * b, e.z - s * b, e), q = solo(e.x - k * b, e.z + s * b, e), u = (f - t) / (2 * a), v = (d - q) / (2 * b), gx = -s * u + k * v, gz = -k * u - s * v, m = e.gx === undefined ? 1 : Math.min(1, dt * 10);
+  e.gx = (e.gx || 0) + (gx - (e.gx || 0)) * m; e.gz = (e.gz || 0) + (gz - (e.gz || 0)) * m; if (!INF(e.t)) e.alt = (c + f + t + d + q) / 5; inclina(e, INF(e.t) ? e.k === 1 || e.k === 2 ? paira(e) ? 0 : .6 : 0 : e.t === 'bruto' ? .4 : 1);
+}
+// Só rotação em x e z: é o que o caído e o jogo salvo guardam
+function inclina(e, p) { const x = -e.gx * p, z = -e.gz * p, l = Math.hypot(x, 1, z); e.m.rotation.order = 'YXZ'; e.m.rotation.set(Math.atan2(z, 1), 0, -Math.asin(x / l)); }
+ANO.solo = solo;
 function frame(dt, now) {
   net.update(dt); dem += dt; RAS.tempo(dt); pertos = 0;
   for (const e of E.values()) { // interpolação entre estados recebidos
     const t = clamp((now - e.at) / (net.iv * 1150), 0, 1), [a, b, c, d, g] = e.f, T = e.to; e.x = a + (T[0] - a) * t; e.y = b + (T[1] - b) * t; e.z = c + (T[2] - c) * t; e.yaw = la(d, T[3], t); e.aim = la(g, T[4], t);
     const isMe = fp && fp.id === e.id; if (isMe) { e.x = fp.x; e.y = fp.y; e.z = fp.z; e.yaw = fp.yaw; e.aim = fp.aim; }
     e.m.visible = !(isMe && !tpv); const bob = e.D.air ? Math.sin(now / 500 + e.id) * .15 : 0;
-    e.alt = e.D.air ? 0 : TER.alt(e.x, e.z); e.m.position.set(e.x, e.y + bob + e.alt, e.z); e.hull.rotation.y = e.yaw;
+    assenta(e, dt); e.m.position.set(e.x, e.y + bob + e.alt, e.z); e.hull.rotation.y = e.yaw;
     if (e.mov && e.alt < aguaY(e.x, e.z) - .1 && rioPerto(e.x, e.z)[0] < RIO_CHEIO + 3 && !calm && Math.random() < .3) smoke.emit({ x: e.x + RN(e.D.r), y: aguaY(e.x, e.z) + .05, z: e.z + RN(e.D.r), vx: RN(1.6), vy: 1 + Math.random() * 1.4, vz: RN(1.6), l: .5, a: .25, b: e.D.r + .5, c: [.72, .78, .78], o: .45, g: 5 }); /* respingo */
     if (e.D.air) { e.hull.rotation.x = (e.pitch || 0) * .8; e.hull.rotation.order = 'YXZ'; } e.kick = Math.max(0, (e.kick || 0) - dt * 4); if (e.tur) { e.tur.rotation.y = e.aim; const b = e.kick * e.kick * .5; e.tur.position.set(Math.sin(e.aim) * b, 0, Math.cos(e.aim) * b); }
     if (INF(e.t)) { // corrida com joelho; parado, respira com os pés plantados
@@ -895,11 +907,11 @@ function frame(dt, now) {
     if (e.wheels) { const dx = e.x - (e.lx ?? e.x), dz = e.z - (e.lz ?? e.z), s = -Math.sin(e.yaw) * dx - Math.cos(e.yaw) * dz >= 0 ? 1 : -1, d = Math.hypot(dx, dz); for (const w of e.wheels) w.rotation.x -= s * d / w.r; e.lx = e.x; e.lz = e.z; }
     if (e.cr) { e.cr.visible = !!e.st; e.cr.geometry = e.st === 2 ? gasCan : crystal; e.cr.position.set(Math.sin(e.yaw) * .55, 1.95, Math.cos(e.yaw) * .55); } if (e.D.b) e.m.position.y = e.alt - (1 - e.st) * e.D.r * 1.5; if (e.spin) e.spin.rotation.y += dt * (e.k ? .25 : .8); if (e.pod < 0 || e.aura) aura(e, now);
   }
-  if (mode === 'menu') PALCO.passo(dt, now);
+  quadroT = now; if (mode === 'menu') PALCO.passo(dt, now);
   if ((amb += dt) > .07) { // ambiente: poeira, propulsores, dano, obras e gás
     amb = 0; for (const e of E.values()) { if (Math.abs(e.x - cam.position.x) > 90 || Math.abs(e.z - cam.position.z) > 110) continue; const s = Math.sin(e.yaw), c = Math.cos(e.yaw), me = fp && fp.id === e.id && !tpv;
       if (e.t === 'caca' && !me) for (const q of [-.62, .62]) fire.emit({ x: e.x + s * 2.3 + c * q, y: e.y, z: e.z + c * 2.3 - s * q, vx: s * 4, vz: c * 4, l: .25, a: .55, b: .15, c: PAL[e.k][0], d: PAL[e.k][1], o: .7 });
-      else if (e.mov && e.k < 3 && (e.t === 'tanque' || e.t === 'coletor' || e.t === 'moto') && !me) puff(e.x + s * (e.t === 'moto' ? 1 : 2), .3, e.z + c * (e.t === 'moto' ? 1 : 2), e.t === 'tanque' ? 1.1 : e.t === 'moto' ? .5 : .6, DUST, 1.3, .4);
+      else if (e.mov && e.k < 3 && (e.t === 'tanque' || e.t === 'coletor' || e.t === 'moto') && !me) puff(e.x + s * (e.t === 'moto' ? 1 : 2), .3 + e.alt, e.z + c * (e.t === 'moto' ? 1 : 2), e.t === 'tanque' ? 1.1 : e.t === 'moto' ? .5 : .6, DUST, 1.3, .4);
       if (e.k && !e.D.b && Math.random() < [0, .3, .2, .1][e.k] && !me) fire.emit({ x: e.x + RN(1), y: e.y + 1.2, z: e.z + RN(1), vx: e.k === 2 ? RN(.8) : 0, vy: e.k === 2 ? .35 : 1.2, l: e.k === 2 ? 1.8 : .9, a: e.k === 2 ? .08 : .12, b: .04, c: PAL[e.k][0], d: PAL[e.k][1] });
       if (e.k === 2 && e.D.b && e.st >= 1 && Math.random() < .35) fire.emit({ x: e.x + RN(e.D.r * 1.8), y: 1 + Math.random() * e.D.r, z: e.z + RN(e.D.r * 1.8), vx: RN(.6), vy: .4, vz: RN(.6), l: 2.6, a: .13, b: .05, c: LIMA[0], d: LIMA[1] });
       if (e.pod < 0 && !me && !calm) { const P = PODER[e.k][e.t], o = { x: e.x + RN(e.D.r * 1.4), y: e.y + (e.alt || 0) + .3 + Math.random() * 1.2, z: e.z + RN(e.D.r * 1.4), c: PAL[e.k][0], d: PAL[e.k][1] }; if (P.v > 1 && e.mov) fire.emit({ ...o, x: o.x + s * e.D.r, z: o.z + c * e.D.r, vx: s * 3, vz: c * 3, l: .4, a: .28, b: .05 }); if (P.f || P.c) fire.emit({ ...o, y: o.y + .7, vy: 1.6, l: .5, a: .2, b: .04 }); if (P.cura || P.r) fire.emit({ ...o, vy: 1.1, l: .8, a: .14, b: .04 }); }
@@ -947,7 +959,7 @@ function frame(dt, now) {
     if (f.vel) f.m.position.addScaledVector(f.vel, dt); if (f.grow) f.m.scale.setScalar(Math.max(.01, f.s + f.grow * f.t)); return true; });
   corpos(dt, now); chao(dt); bombas(dt, now); fire.step(dt); smoke.step(dt); bolas.step(dt); riscos.step(dt); luzes(dt); for (const l of flashes) l.intensity *= Math.exp(-l.q * dt);
   // anéis de seleção e fantasma de construção
-  let i = 0; if (mode === 'rts') for (const id of sel) { const e = E.get(id); if (!e) continue; const r = rings[i] || (rings[i] = scene.add(new THREE.Mesh(ringG, fm('#fff1da', 1.5))) && scene.children[scene.children.length - 1]); r.visible = true; r.material = fm(e.team === team ? '#7dfff6' : '#ff5a3c', 1.6); r.rotation.x = -Math.PI / 2; r.position.set(e.x, .16 + Math.max(e.alt || 0, rioPerto(e.x, e.z)[0] < RIO_CHEIO + 3 ? aguaY(e.x, e.z) : -9), e.z); r.scale.setScalar(e.D.r * 1.35 + .35); i++; } for (; i < rings.length; i++) rings[i].visible = false;
+  let i = 0; if (mode === 'rts') for (const id of sel) { const e = E.get(id); if (!e) continue; const r = rings[i] || (rings[i] = scene.add(new THREE.Mesh(ringG, fm('#fff1da', 1.5))) && scene.children[scene.children.length - 1]); r.visible = true; r.material = fm(e.team === team ? '#7dfff6' : '#ff5a3c', 1.6); r.rotation.order = 'YXZ'; r.rotation.set(-Math.PI / 2, 0, 0); if (e.gx !== undefined) r.quaternion.premultiply(q.setFromUnitVectors(V(0, 1, 0), V(-e.gx, 1, -e.gz).normalize())); r.position.set(e.x, .16 + Math.max(e.alt || 0, rioPerto(e.x, e.z)[0] < RIO_CHEIO + 3 ? aguaY(e.x, e.z) : -9), e.z); r.scale.setScalar(e.D.r * 1.35 + .35); i++; } for (; i < rings.length; i++) rings[i].visible = false;
   const alvoB = amove === 'bomba' && mode === 'rts'; ghost.visible = (!!place || alvoB) && mode === 'rts'; if (alvoB) { const p = ground(mouse.x, mouse.y); ghost.position.set(p.x, .3, p.z); ghost.scale.set(BOMBA.raio, 1, BOMBA.raio); ghost.material.color.set(vejo(p.x, p.z) ? '#ff5a3c' : '#6a6a6a'); gl.style.cursor = 'crosshair'; } else if (ghost.visible) { const p = ground(mouse.x, mouse.y); ghost.position.set(p.x, .3, p.z); ghost.scale.set(DEF[place].r, 1, DEF[place].r); ghost.material.color.set(okPlace(place, p.x, p.z) ? '#8ff0c8' : '#ff5a3c'); gl.style.cursor = 'none'; } else gl.style.cursor = amove ? 'crosshair' : '';
   rio(dt);
   if (!calm) for (const [x, z, r] of POCAS) { if (Math.hypot(x - cam.position.x, z - cam.position.z) > 170) continue; if (Math.random() < .5) { const a = Math.random() * 6.283, d = Math.sqrt(Math.random()) * r; fire.emit({ x: x + Math.cos(a) * d, y: -.1, z: z + Math.sin(a) * d, vx: RN(1), vy: 1.5 + Math.random() * 3, vz: RN(1), l: .6 + Math.random() * .9, a: .14, b: .03, c: [6, 2.2, .3], d: [2.5, .4, .05], g: 1.5, f: .5 }); } if (Math.random() < .07) puff(x + RN(r), .3, z + RN(r), 1.4, [.07, .05, .045], 3.5, .35); }

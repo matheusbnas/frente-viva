@@ -377,12 +377,14 @@ class Sim {
     const x = num(c.x), z = num(c.z);
     switch (c.k) {
       case 'move': case 'amove': {
-        const n = us.length, sp = us.some(u => u.t === 'tanque') ? 4 : 2.4;
-        us.forEach((u, i) => { // formação em espiral em volta do destino
-          const a = i * 2.4, r = n > 1 ? sp * .62 * Math.sqrt(i) : 0; let gx = clamp(x + Math.cos(a) * r, 3 - HALF, HALF - 3), gz = clamp(z + Math.sin(a) * r, 3 - HALF, HALF - 3);
+        const n = us.length;
+        // formação em espiral em volta do destino: cada um ocupa só o espaço do seu tamanho, os maiores por fora. A vaga fica com quem já está daquele lado do grupo, e ninguém cruza a frente dos outros
+        const mx = us.reduce((s, u) => s + u.x, 0) / n, mz = us.reduce((s, u) => s + u.z, 0) / n, fila = us.slice().sort((a, b) => a.r - b.r); let area = 0; const vagas = fila.map((u, i) => { const e = (2 * u.r + .65) ** 2; area += i ? e : 0; return [i * 2.4, .62 * Math.sqrt(area)]; });
+        for (let i = n - 1; i >= 0; i--) { // de fora para dentro
+          const [a, r] = vagas[i], vx = mx + Math.cos(a) * r, vz = mz + Math.sin(a) * r; let m = i; for (let j = i - 1; j >= 0 && fila[j].r === fila[i].r; j--) if (hyp(fila[j].x - vx, fila[j].z - vz) < hyp(fila[m].x - vx, fila[m].z - vz)) m = j; const u = fila.splice(m, 1)[0]; let gx = clamp(x + Math.cos(a) * r, 3 - HALF, HALF - 3), gz = clamp(z + Math.sin(a) * r, 3 - HALF, HALF - 3);
           if (!u.D.air && this.grade(u.D.meio)[this.cell(gx, gz)]) { gx = x; gz = z; }
           u.order = { k: c.k, x: gx, z: gz };
-        }); break;
+        } break;
       }
       case 'attack': { const e = this.ents.get(c.t); if (e && e.team !== team) for (const u of us) u.order = this.can(u, e) ? { k: 'attack', id: e.id } : { k: 'amove', x: e.x, z: e.z }; break; }
       case 'gather': { const n = this.nodes[c.n | 0]; if (n) for (const u of us) u.order = u.t === 'coletor' ? { k: 'gather', n: n.i } : { k: 'move', x: n.x, z: n.z }; break; }

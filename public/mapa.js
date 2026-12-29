@@ -247,6 +247,11 @@ function monta(i, d) {
   U.tW.value = tx(d.a); U.tH.value = tx(d.b); for (const [k, q] of [['a', 'a'], ['d', 'd'], ['r', 'r']]) { U[k + 'C'].value = foto(tema[q][0] + '_c'); U[k + 'N'].value = foto(tema[q][0] + '_n'); }
   U.kA.value.set(...tema.a[1]); U.kD.value.set(...tema.d[1]); U.kR.value.set(...tema.r[1]); U.uFx.value.set(...tema.fx); U.uTp.value.set(...tema.topo); U.uB1.value.set(...T.BASE[1]); skyMat.uniforms.cH.value.set(...tema.ceu[0]); skyMat.uniforms.cM.value.set(...tema.ceu[1]); skyMat.uniforms.cZ.value.set(...tema.ceu[2]); skyMat.uniforms.cS.value.set(...tema.ceu[3]); skyMat.uniforms.cN.value.set(...tema.ceu[4]);
   limpa(T); const chao = [...grade(512, 2 * ED / 512, alt0, 0, 8), ...grade(260, 3, alt0, 1, 10)]; group.add(...chao);
+  // Altura do chão como ele é desenhado: o mesmo triângulo da malha, no detalhe do gráfico atual. Com a altura do relevo puro sobrava um vão sob os pés.
+  let passoM = 1; const malha = chao[0].geometry.attributes.position.array, naMalha = (x, z) => {
+    if (Math.max(Math.abs(x), Math.abs(z)) >= ED - .01) return alt0(x, z); const c = 2 * ED / 512 * passoM, u = (x + ED) / c, v = (z + ED) / c, i = u | 0, j = v | 0, s = u - i, t = v - j, h = (a, b) => malha[((j + b) * 513 + i + a) * passoM * 3 + 1], b = h(1, 0), q = h(0, 1);
+    if ((i + j) & 1) { if (s + t <= 1) { const a = h(0, 0); return a + (b - a) * s + (q - a) * t; } const f = h(1, 1); return f + (q - f) * (1 - s) + (b - f) * (1 - t); }
+    const a = h(0, 0), f = h(1, 1); return t > s ? a + (q - a) * t + (f - q) * s : a + (b - a) * s + (f - b) * t; };
   const uL = { value: 0 }, fita = mat => { // fita do rio
     const us = [-1, -.98, -.95, -.9, -.82, -.68, -.45, -.2, 0, .2, .45, .68, .82, .9, .95, .98, 1], R = T.RIO, n = R.length, m = us.length, pos = [], aU = [], aN = [], aS = [], idx = [];
     for (let i = 0; i < n; i++) { const a = R[Math.max(0, i - 1)], b = R[Math.min(n - 1, i + 1)], x = b[0] - a[0], z = b[1] - a[1], l = Math.hypot(x, z); for (const u of us) { pos.push(R[i][0], 0, R[i][1]); aU.push(u); aN.push(-z / l, x / l); aS.push(i * 4); } }
@@ -266,7 +271,7 @@ function monta(i, d) {
   for (let x = -8; x <= 8; x += 4) br.push([P.b(1.6, .02, .14, .005), 'YL', x, Hp + .01, 0]);
   if (T.PONTES.length) { const bg = merge(br); for (const p of T.PONTES) { const m = new THREE.Mesh(bg, mats.metal); m.position.set(p.x, 0, p.z); m.rotation.y = Math.atan2(-p.tx, -p.tz); /* o eixo x local vira o eixo da ponte, de margem a margem */ m.castShadow = m.receiveShadow = true; group.add(m); } }
   // altura visual de quem anda no chão: sobe na ponte, afunda no leito e na lava (a simulação continua plana)
-  const alt = (x, z) => { for (const p of T.PONTES) { const dx = x - p.x, dz = z - p.z, c = dx * p.tx + dz * p.tz, a = Math.abs(dz * p.tx - dx * p.tz); if (Math.abs(c) < p.W + .4 && a < p.L) return Math.max(alt0(x, z), hp(a)); } return alt0(x, z); };
+  const alt = (x, z) => { for (const p of T.PONTES) { const dx = x - p.x, dz = z - p.z, c = dx * p.tx + dz * p.tz, a = Math.abs(dz * p.tx - dx * p.tz); if (Math.abs(c) < p.W + .4 && a < p.L) return Math.max(naMalha(x, z), hp(a)); } return naMalha(x, z); };
   decora(T, tema, alt0, group); const cl = clima(T.id); if (cl) { group.add(cl); proprios.push(cl.material); }
   const nos = T.NODES.map((n, i) => { const m = FVM.nodeMesh(n, i); m.position.y = alt0(n[0], n[1]) - .05; group.add(m); return m; });
   // Troncos e galhos arrastados pela enxurrada
@@ -279,7 +284,7 @@ function monta(i, d) {
   const nivel = (v, dt = 0) => { if (!T.rio) return; const y = altura(v); const cr = crista(v); uL.value = v; U.uLv.value = y; U.uCr.value = cr; if (!agua) return; U.uAg.value = y; molhado = Math.max(y, molhado - dt * .022); U.uMo.value = molhado; // o chão seca aos poucos depois que a água baixa
     tr.visible = v > .35; if (!tr.visible) return; corr += dt * (1 + v * 5) / 4;
     tk.forEach((o, i) => { const f = (o.s * comp + corr * o.v) % comp, a = f | 0, t = f - a, p = T.RIO[a], q = T.RIO[a + 1], dx = q[0] - p[0], dz = q[1] - p[1], L = Math.hypot(dx, dz), lat = o.l * (.3 + .7 * v) + Math.sin(f * .5 + o.g) * 1.2, k = o.k * sm(.35, .7, v); tq.setFromEuler(te.set(Math.sin(corr * 3 + o.g) * .07, Math.atan2(dx, dz) + Math.sin(f * .35 + o.g) * .7, 0)); tr.setMatrixAt(i, tm.compose(V(p[0] + dx * t - dz / L * lat, y + cr * (1 - sm(11, 21, Math.abs(lat))) + .02 + Math.sin(corr * 4 + o.g) * .05, p[1] + dz * t + dx / L * lat), tq, V(k, k, k))); }); tr.instanceMatrix.needsUpdate = true; };
-  const detalhe = q => { for (const m of chao) m.geometry.setIndex(m.lod[q > 1 ? 1 : 0]); chaoM.needsUpdate = true; if (cl) cl.visible = q > 0; };
+  const detalhe = q => { passoM = q > 1 ? 1 : 2; for (const m of chao) m.geometry.setIndex(m.lod[q > 1 ? 1 : 0]); chaoM.needsUpdate = true; if (cl) cl.visible = q > 0; };
   const fim = () => { group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); for (const p of proprios) p.dispose(); };
   return { i, T, tema, group, alt, nivel, tona: agua3, nos, detalhe, fim, clima: cl };
 }

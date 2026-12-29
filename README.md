@@ -229,7 +229,7 @@ SQLite, num arquivo só (`frente-viva.db`, ou o caminho da variável `DB`). Não
 | `public/mapa.js` | Cenário de cada mapa: chão, lava, água, gelo, plantas e pedras. |
 | `public/terreno.js` | Relevo dos mapas: C compilado para WebAssembly. Gerado, não edite. |
 | `public/modelos.js` | Carrega os modelos prontos de `public/a/modelos0.bin` a `modelos3.bin`, um por facção. |
-| `public/esqueleto.js` | Ossos e movimento: quem anda, voa ou atira, e como cada um cai. Os pés usam cinemática inversa, para não deslizar. |
+| `public/esqueleto.js` | Ossos e movimento: quem anda, voa ou atira, e como cada um cai. Os pés usam cinemática inversa, para não deslizar, e seguem o relevo; máquinas e bichos inclinam na encosta (`assenta`, em `game.js`). |
 | `public/models.js` | Materiais em camadas, céu, fogo e fumaça, raios de sol e acabamento da imagem. |
 | `modelos/` | Esculturas das unidades e prédios em código: `escultura.js` (ferramenta), `maquinas.js`, `tropa.js` e `facoes.js`. O navegador não lê esta pasta. |
 | `ferramentas/terreno.c` | Erosão, sombra de contato e luz da lava. |

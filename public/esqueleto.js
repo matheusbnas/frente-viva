@@ -124,15 +124,16 @@ function ik(l, B, alvo) { // alvo já no espaço do corpo
   const L = l.L, d = v1.copy(alvo).sub(v2.fromArray(L.loc)), C = clamp(d.length(), Math.abs(L.A - L.B) + .02, L.A + L.B - .003), a = Math.acos(clamp((L.A * L.A + C * C - L.B * L.B) / (2 * L.A * C), -1, 1)), g = Math.acos(clamp((L.A * L.A + L.B * L.B - C * C) / (2 * L.A * L.B), -1, 1));
   q1.setFromUnitVectors(L.u, d.normalize()); B[L.i].quaternion.copy(q1).multiply(q2.setFromAxisAngle(L.m, a - L.al)); B[L.i + 1].quaternion.setFromAxisAngle(L.m, g - L.ga);
 }
-const alvo = V();
-// o: { esc: escala da malha, agora, caido: segundos desde a morte (só nos caídos) }
+const alvo = V(), pes = [], pw = V();
+// o: { esc: escala da malha, y: altura do pulo, solo(x, z, e): altura do chão sob um pé, caido: segundos desde a morte (só nos caídos) }
 function anima(e, dt, now, o) {
   const r = e.rig, d = r.d, B = r.B, ID = o.caido === undefined ? e.id : e.id % 4 /* só quatro poses de caído: game.js junta os corpos iguais num desenho só */, s = o.caido === undefined ? now / 1000 : 0, esc = o.esc || 1; dt = Math.min(dt, .1);
   // direção e velocidade no referencial da unidade, tiradas do deslocamento de verdade
   const mx = e.x - (r.x ?? e.x), mz = e.z - (r.z ?? e.z), sy = sin(e.yaw), cy = cos(e.yaw); r.x = e.x; r.z = e.z; let dist = Math.hypot(mx, mz); if (dist > 4) dist = 0;
   const v = dist / Math.max(dt, .004); r.vel += (v - r.vel) * Math.min(1, dt * 10); const anda = r.vel > .35 && o.caido === undefined; if (dist > .002) { const lx = (mx * cy - mz * sy) / dist, lz = (mx * sy + mz * cy) / dist, k = Math.min(1, dt * 12); r.dx += (lx - r.dx) * k; r.dz += (lz - r.dz) * k; }
   r.amt += ((anda ? 1 : 0) - r.amt) * Math.min(1, dt * 9); const amt = r.amt; r.luta += ((now - (e.tiroAt || -1e9) < 1800 ? 1 : 0) - r.luta) * Math.min(1, dt * 8);
-  const curto = clamp(r.vel / 3.5, .45, 1), S = (d.passo || 0) * (d.hum ? curto : 1); if (S) e.fase = fr(e.fase + Math.min(dist / esc * d.no / S, d.max * dt));
+  // Mais rápido que o passo alcança: primeiro alonga a passada, depois encurta o tempo no chão (corrida). Assim o pé plantado não escorrega.
+  const curto = clamp(r.vel / 3.5, .45, 1), ritmo = d.passo ? r.vel / esc * d.no / (d.passo * d.max) : 0, S = (d.passo || 0) * (d.hum ? curto : 1) * clamp(ritmo, 1, 1.2), no = r.no = d.passo ? d.no * clamp(1.2 / Math.max(ritmo, .01), .6, 1) : 0; if (S) e.fase = fr(e.fase + Math.min(dist / esc * no / S, d.max * 1.5 * dt));
   const kick = e.kick || 0; c.s = s; c.amt = amt; c.tiro = kick * kick; c.bote = e.D.melee ? kick : 0; c.agir = Math.max(0, 1 - (now - (e.agir || -1e9)) / 500); c.luta = r.luta; c.pitch = clamp(e.pitch || 0, -.9, .9); c.frente = -r.dz; { let m = (e.aim - e.yaw) % 6.28319; if (m > PI) m -= 6.28319; if (m < -PI) m += 6.28319; c.mira = d.hum || d.partes.length ? clamp(m, -1.1, 1.1) : 0; }
   // corpo: balanço, inclinação e peso
   const C0 = B[0], f2 = e.fase * 2 * PI; let y = d.cy, rx = 0, rz = 0, ry = 0, px = 0;
@@ -140,6 +141,14 @@ function anima(e, dt, now, o) {
   else if (d.voa) { rx = r.dz * .2 * amt * (d.ar ? 0 : 1); rz = -r.dx * .2 * amt; }
   else { const g = d.pesado ? .07 : d.galope ? .1 : .035; y += (d.galope ? sin(f2) * g : cos(f2 * 2) * g * .6) * amt + sin(s * 1.4 + e.id) * .018 * (1 - amt) - c.tiro * .03; rx = (d.galope ? cos(f2) * .13 : .02 * cos(f2 * 2)) * amt + c.tiro * .06 - c.bote * .12; rz = sin(f2) * (d.pesado ? .045 : .025) * amt; }
   if (o.y > .15 && d.hum) { rx -= .12; } // no ar, durante o pulo
+  // Onde cada pé pisa: o passo mais a altura do chão naquele ponto. O quadril desce para o pé mais baixo alcançar.
+  const pisa = o.solo && o.caido === undefined && !(o.y > .05) && !d.tentaculos && !d.voa; let baixo = 0, soma = 0, falta = 0; if (pisa) e.m.updateMatrix();
+  if (!d.tentaculos) (d.pernas || []).forEach((l, i) => {
+    const P = pes[i] || (pes[i] = V()), p = fr(e.fase + l.o); let k, up = 0; if (p < no) k = .5 - p / no; else { const q = (p - no) / (1 - no); k = -.5 + q * q * (3 - 2 * q); up = sin(q * PI) * d.sobe * (d.hum ? .55 + .6 * curto : 1); if (d.hum) up += Math.max(0, sin(q * PI * 1.0)) * .1 * curto; }
+    P.copy(l.L.F); P.x += r.dx * k * S * amt; P.z += r.dz * k * S * amt; P.y += up * amt; if (d.hum) P.x += (l.h[0] > 0 ? .035 : -.035) * (1 - amt), P.z += (l.h[0] > 0 ? .1 : -.1) * (1 - amt);
+    if (pisa) { pw.set((P.x * cy + P.z * sy) * esc, 0, (P.z * cy - P.x * sy) * esc).applyMatrix4(e.m.matrix); const h = clamp((o.solo(pw.x, pw.z, e) - pw.y) / esc, -.45 * d.cy, .45 * d.cy); P.y += h; baixo = Math.min(baixo, h); soma += h; }
+    if (p < no) falta = Math.max(falta, l.L.H.y - P.y - Math.sqrt(Math.max(0, (l.L.A + l.L.B - .01) ** 2 - (P.x - l.L.H.x) ** 2 - (P.z - l.L.H.z) ** 2))); });
+  const q0 = r.quadril || 0, q1 = pisa ? Math.max(Math.min(d.hum ? baixo : soma / d.pernas.length, -falta), -.3 * d.cy) : 0; r.quadril = q0 + (q1 - q0) * Math.min(1, dt * (q1 < q0 ? 30 : 5)); y += r.quadril; // desce logo e sobe devagar: não quica a cada passo
   let solta = 0; if (o.caido !== undefined) { const t = o.caido; solta = sst(0, .7, t); if (!d.hum && !d.voa) { y -= (d.cy - (d.solo || d.cy * .42)) * solta * solta; rz += (ID % 2 ? 1 : -1) * .3 * solta; rx += .12 * solta; } }
   C0.position.set(px, y, 0); C0.rotation.set(rx, ry, rz); r.bob = y - d.cy; C0.updateMatrix(); Mi.copy(C0.matrix).invert();
   (d.partes || []).forEach((p, i) => { const b = B[i + 1]; b.rotation.set(0, 0, 0); b.position.set(p.x, p.y, p.z); if (o.caido === undefined) { p.a(b, e, c); } const q = d.abs[p.p || 0]; b.position.x -= q[1]; b.position.y -= q[2]; b.position.z -= q[3];
@@ -147,8 +156,7 @@ function anima(e, dt, now, o) {
   (d.pernas || []).forEach((l, i) => {
     const L = l.L; if (!L.loc) L.loc = [L.H.x - d.abs[0][1], L.H.y - d.abs[0][2], L.H.z - d.abs[0][3]];
     if (d.tentaculos) { const w = s * 2.2 + l.o * 6.3 + ID, k = .12 + .06 * amt; B[L.i].rotation.set(sin(w) * k + r.dz * -.35 * amt, 0, cos(w * .9) * k + r.dx * .35 * amt); B[L.i + 1].rotation.set(sin(w - 1.1) * k * 1.8 + r.dz * -.3 * amt, 0, cos(w * .9 - 1.1) * k * 1.8); return; }
-    const p = fr(e.fase + l.o); let k, up = 0; if (p < d.no) k = .5 - p / d.no; else { const q = (p - d.no) / (1 - d.no); k = -.5 + q * q * (3 - 2 * q); up = sin(q * PI) * d.sobe * (d.hum ? .55 + .6 * curto : 1); if (d.hum) up += Math.max(0, sin(q * PI * 1.0)) * .1 * curto; }
-    alvo.copy(L.F); alvo.x += r.dx * k * S * amt; alvo.z += r.dz * k * S * amt; alvo.y += up * amt; if (d.hum) alvo.x += (l.h[0] > 0 ? .035 : -.035) * (1 - amt), alvo.z += (l.h[0] > 0 ? .1 : -.1) * (1 - amt); if (o.y > .15 && d.hum) { alvo.y += .22; alvo.z += l.h[0] > 0 ? .16 : -.12; }
+    alvo.copy(pes[i]); if (o.y > .15 && d.hum) { alvo.y += .22; alvo.z += l.h[0] > 0 ? .16 : -.12; }
     if (solta) { if (d.hum) { alvo.y += (l.h[0] > 0 ? .3 : .12) * solta; alvo.z += (l.h[0] > 0 ? -.05 : .12) * solta; } else { const q = 1 + .22 * solta; alvo.x *= q; alvo.z *= q; alvo.y += (i % 2 ? .12 : .02) * solta * d.cy; } }
     alvo.applyMatrix4(Mi); ik(l, B, alvo);
   });
